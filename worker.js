@@ -796,6 +796,35 @@ const app = {
         await DB.batch([DB.prepare('update op set estagio_id=? where id=?').bind(e.id, op.id), evento(DB, op.id, 'Movida para ' + e.nome)]);
         return json(req, { ok: true });
       }
+      // ---------- OP que terminou e não foi lançada no dia: finalizar (ou corrigir a data) com o dia em que realmente acabou (só administrador)
+      if ((m = p.match(/^\/api\/ops\/(\d+)\/data-final$/)) && req.method === 'POST') {
+        if (!usuario.admin) return json(req, { erro: 'Só o administrador muda a data de finalização' }, 403);
+        const op = await one(DB, 'select * from op where codigo=?', Number(m[1]));
+        if (!op || op.tipo !== 'OP' || !['aberta', 'finalizada'].includes(op.status)) return json(req, { erro: 'OP não encontrada (ou é RT / cancelada)' }, 400);
+        const dia = String(body.data || '');
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(dia) || dia > hojeManaus() || dia < '2026-01-01') return json(req, { erro: 'Escolha um dia até hoje' }, 400);
+        const ts = dia + ' 19:30:00'; // 15h30 em Manaus
+        const st = [];
+        if (op.status === 'aberta') {
+          const pend = await all(DB, "select * from op_operacao where op_id=? and status<>'finalizado'", op.id);
+          for (const x of pend) {
+            const min = (x.minutos || 0) + (x.status === 'produzindo' && x.inicio_atual && x.inicio_atual < ts ? (Date.parse(ts.replace(' ', 'T') + 'Z') - Date.parse(x.inicio_atual.replace(' ', 'T') + 'Z')) / 60000 : 0);
+            st.push(DB.prepare("update op_operacao set status='finalizado', minutos=?, inicio=coalesce(inicio,?), fim=?, inicio_atual=null, sem_registro=? where id=?").bind(min, ts, ts, x.funcionario_id && min >= 1 ? 0 : 1, x.id),
+              DB.prepare('update op_pausa set fim=? where op_operacao_id=? and fim is null').bind(ts, x.id));
+          }
+          st.push(DB.prepare("update op set status='finalizada', estagio_id=?, finalizado_em=? where id=?").bind(ESTAGIO_FINAL, ts, op.id),
+            DB.prepare('insert into estoque_mov(data, item_id, deposito_id, qtd, motivo, op_id) values(?,?,?,?,?,?)').bind(ts, op.item_id, DEP_PA, op.qtd, 'Entrada da OP ' + op.codigo, op.id),
+            evento(DB, op.id, `OP finalizada com data de ${dia.split('-').reverse().join('/')} (lançada depois por ${usuario.nome}): entrada no P.A.`));
+        } else {
+          st.push(DB.prepare('update op set finalizado_em=? where id=?').bind(ts, op.id),
+            DB.prepare("update estoque_mov set data=? where op_id=? and deposito_id=? and motivo like 'Entrada da OP%'").bind(ts, op.id, DEP_PA),
+            DB.prepare('update op_operacao set fim=? where op_id=? and fim > ?').bind(ts, op.id, ts),
+            DB.prepare('update op_operacao set inicio=? where op_id=? and inicio > ?').bind(ts, op.id, ts),
+            evento(DB, op.id, `Data de finalização corrigida por ${usuario.nome}: ${String(op.finalizado_em || '').slice(0, 10).split('-').reverse().join('/')} → ${dia.split('-').reverse().join('/')}`));
+        }
+        await DB.batch(st);
+        return json(req, { ok: true });
+      }
       if ((m = p.match(/^\/api\/ops\/(\d+)\/cancelar$/)) && req.method === 'POST') {
         const op = await one(DB, 'select * from op where codigo=?', Number(m[1]));
         if (!op || op.status !== 'aberta') return json(req, { erro: 'OP não está aberta' }, 400);
