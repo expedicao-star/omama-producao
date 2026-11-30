@@ -843,12 +843,12 @@ const app = {
         // e que aqui já saíram do Pátio (OP criada no sistema = bloco baixado na criação; OP vinda do Sensio que já passou da Marcenaria A = bloco já cortado)
         const [sal, abertas, comp, nomes] = await Promise.all([
           all(DB, 'select item_id, sum(qtd) q from estoque_mov where deposito_id=? group by item_id', DEP_PATIO),
-          all(DB, `select o.item_id, o.qtd, o.origem, (select t.nome from op_operacao oo join operacao_tipo t on t.id=oo.operacao_tipo_id where oo.op_id=o.id and oo.status<>'finalizado' order by oo.ordem limit 1) etapa
-            from op o where o.status='aberta' and o.tipo='OP' and o.sensio_codigo is not null and coalesce(o.sensio_etapa,'') not in ('FINALIZADO','CANCELADA')`),
+          all(DB, `select o.item_id, o.qtd, o.origem, o.status, (select t.nome from op_operacao oo join operacao_tipo t on t.id=oo.operacao_tipo_id where oo.op_id=o.id and oo.status<>'finalizado' order by oo.ordem limit 1) etapa
+            from op o where o.status in ('aberta','finalizada') and o.tipo='OP' and o.sensio_codigo is not null and coalesce(o.sensio_etapa,'') not in ('FINALIZADO','CANCELADA')`),
           all(DB, 'select item_id, insumo_id, qtd from composicao'),
           all(DB, "select id, codigo, nome from item where nome like 'Bloco%'")]);
         const alvo = {}; sal.forEach(s => { alvo[s.item_id] = (alvo[s.item_id] || 0) + (s.q || 0); });
-        for (const o of abertas) { if (o.origem === 'sensio' && (!o.etapa || o.etapa === 'Marcenaria A')) continue;
+        for (const o of abertas) { if (o.status === 'aberta' && o.origem === 'sensio' && (!o.etapa || o.etapa === 'Marcenaria A')) continue;
           for (const c of comp.filter(c => c.item_id === o.item_id)) alvo[c.insumo_id] = (alvo[c.insumo_id] || 0) + c.qtd * o.qtd; }
         return json(req, nomes.map(n => ({ codigo: n.codigo, nome: n.nome, alvo: Math.round((alvo[n.id] || 0) * 1000) / 1000 })).filter(x => Math.abs(x.alvo) > 0.0005));
       }
