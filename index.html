@@ -403,7 +403,7 @@ const abrirOp = tenta(async codigo=>{
       ${o.materiais.map(m=>`<tr><td>${m.codigo} · ${esc(m.nome)}</td><td class="n">${fmt(m.qtd,3)}</td><td class="n">${fmt(m.total,3)}</td><td class="n ${m.saldo_patio<0?'bad':''}">${fmt(m.saldo_patio,3)}</td></tr>`).join('')}</table>`:'<span class="mut">Sem composição cadastrada.</span>'}</div>`}
     <h2>Fotos</h2><div class="card" id="fts">Carregando…</div>
     <h2>Eventos</h2><div class="card">${o.eventos.map(e=>`<div><span class="mut">${brHora(e.data)}</span> · ${esc(e.texto)}${e.usuario_nome?` <span class="mut" style="font-size:12px">· lançado por ${esc(e.usuario_nome)}</span>`:''}</div>`).join('')}</div>
-    <br><div class="row">${o.status==='finalizada'&&o.tipo!=='RT'?'<button class="btn sm" id="qopb">★ Qualidade das peças</button>':''}<button class="btn mid sm" id="def">Registrar defeito</button>${o.status==='aberta'?`<button class="btn bad sm" id="canc">Cancelar ${o.tipo==='RT'?'RT':'OP'}</button>`:''}</div>`);
+    <br><div class="row">${o.status==='finalizada'&&o.tipo!=='RT'?'<button class="btn sm" id="qopb">★ Qualidade das peças</button>':''}<button class="btn mid sm" id="def">Registrar defeito</button>${o.status==='aberta'?`<button class="btn bad sm" id="canc">Cancelar ${o.tipo==='RT'?'RT':'OP'}</button>`:''}${EU&&EU.admin&&o.tipo!=='RT'&&['aberta','finalizada'].includes(o.status)?`<button class="btn sec sm" id="dfin">📅 ${o.status==='aberta'?'Finalizar com a data certa':'Corrigir data de finalização'}</button>`:''}</div>`);
   if($('#qopb')) $('#qopb').onclick=()=>abrirQual(o.codigo,()=>abrirOp(codigo));
   $('#def').onclick=()=>registrarDefeito({op_codigo:o.codigo,item_id:o.item_id,item_nome:o.item_nome,depois:()=>abrirOp(codigo)});
   galeria($('#fts'),{op_id:o.id});
@@ -414,6 +414,12 @@ const abrirOp = tenta(async codigo=>{
     if(id===null) return abrirOp(codigo); await api(`/api/ops/${codigo}/pedido`,{pedido_item_id:id>0?id:null}); toast(id>0?'OP vinculada ao pedido':'OP marcada como estoque'); re(); });
   document.querySelectorAll('#modal td[data-i]').forEach(td=>{ const x=o.operacoes[+td.dataset.i]; td.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>acao(x,b.dataset.a,re)); });
   if($('#est')) $('#est').onchange=tenta(async e=>{ await api(`/api/ops/${codigo}/estagio`,{estagio_id:+e.target.value}); toast('Estágio alterado'); re(); });
+  if($('#dfin')) $('#dfin').onclick=()=>{ const ab=o.status==='aberta';
+    modal(`<h2>${ab?'Finalizar':'Corrigir a data de'} ${nomeOp(codigo)}</h2><p>${ab?'Use quando a OP acabou num dia e não foi lançada. As etapas que faltam são finalizadas sem tempo (não contam na eficiência), a OP entra no P.A. e conta na semana do dia escolhido.':'A OP passa a contar na semana do dia escolhido (entrada no P.A., relatório e horas entregues). Quem fez cada etapa não muda.'}</p>
+      <label>Dia em que realmente acabou <input type="date" id="dfd" max="${hojeISO()}" value="${hojeISO()}"></label><br><br>
+      <div class="row"><button class="btn" id="dfok">${ab?'Finalizar com essa data':'Salvar data'}</button><button class="btn sec" id="dfx">Voltar</button></div>`);
+    $('#dfx').onclick=()=>abrirOp(codigo);
+    $('#dfok').onclick=tenta(async()=>{ const d=$('#dfd').value; if(!d) throw new Error('Escolha o dia'); await api(`/api/ops/${codigo}/data-final`,{data:d}); toast(ab?'OP finalizada com '+brData(d):'Data corrigida: '+brData(d)); abrirOp(codigo); }); };
   if($('#canc')) $('#canc').onclick=tenta(async()=>{ const m=prompt('Motivo do cancelamento d'+(o.tipo==='RT'?'o ':'a ')+nomeOp(codigo)+':'); if(m===null) return; await api(`/api/ops/${codigo}/cancelar`,{motivo:m}); toast(o.tipo==='RT'?'RT cancelado':'OP cancelada'); modal(''); render(); });
 });
 
