@@ -409,13 +409,16 @@ async function sincPrazos(DB) {
 async function comercial(DB) {
   await sincPrazos(DB);
   const hoje = hojeManaus();
-  const [peds, itens, ops, cqs, fers] = await Promise.all([
+  const [peds, itens, ops, cqs, fers, hvs] = await Promise.all([
     all(DB, 'select * from pedido'),
     all(DB, 'select pi.*, i.nome item_nome, i.familia, i.preco item_preco from pedido_item pi left join item i on i.id=pi.item_id'),
     all(DB, `select o.id, o.qtd, o.status, o.pedido_item_id, e.ordem from op o join estagio e on e.id=o.estagio_id where o.pedido_item_id is not null and o.status<>'cancelada' and o.tipo='OP'`),
     all(DB, 'select op_id, count(*) n from peca_qualidade group by op_id'),
-    all(DB, 'select data from feriado')]);
+    all(DB, 'select data from feriado'),
+    all(DB, 'select codigo, tipo_sensio from hist_venda where codigo is not null').catch(() => [])]);
   const fer = new Set(fers.map(f => f.data)), cq = Object.fromEntries(cqs.map(c => [c.op_id, c.n]));
+  // tipo pelo Sensio: bonificação/remessa = brinde, consignada = consignado (a v.8 marca tudo como venda)
+  const TS = Object.fromEntries(hvs.map(h => [String(h.codigo), h.tipo_sensio || ''])), tipoSensio = s => /bonifica|remessa|brinde/i.test(s) ? 'brinde' : /consig/i.test(s) ? 'consignado' : /showroom|mostru/i.test(s) ? 'showroom' : null;
   // carga: minutos de trabalho (tempo padrão, sem as esperas) e dias de espera (estufa etc.) por item
   const [rot, opRest, hist, sis] = await Promise.all([
     all(DB, `select r.item_id, sum(case when t.espera=0 then r.tempo_min else 0 end) trab, sum(case when t.espera=0 and e.ordem>=10.5 then r.tempo_min else 0 end) acab,
@@ -462,7 +465,7 @@ async function comercial(DB) {
       else if (env === tot) status = 'Transportadora';
       else status = 'Pronto / embalagem';
     }
-    const tipo = p.tipo || 'cliente', posVenda = POS_VENDA.includes(tipo);
+    const tipo = (!p.tipo || p.tipo === 'cliente') && tipoSensio(TS[String(p.numero)] || '') || p.tipo || 'cliente', posVenda = POS_VENDA.includes(tipo);
     const padrao = p.prazo_v8 || prazoPadrao(p.data_pagamento, fer);
     const prazo = ['Transportadora', 'Entregue', 'Cancelada', 'Em Avaliação'].includes(status) ? null : (p.prazo_combinado || padrao);
     const meta = prazo;
@@ -482,7 +485,7 @@ async function comercial(DB) {
       pedido_origem: p.pedido_origem, previsao_entrega: p.previsao_entrega, data_entrega: p.data_entrega,
       pos_venda_dias: posVenda && p.data_pagamento && !['Entregue', 'Cancelada'].includes(status) ? networkdays(p.data_pagamento, hoje, fer) - 1 : null,
       meta, dias_meta: meta ? diasAte(hoje, meta, fer) : null, pecas: tot, cont,
-      posicao: p.posicao, prazo_comercial: p.prazo_combinado || padrao, prazo_padrao: padrao, trabalho_min: Math.round(trab), espera_dias: Math.ceil(esp / 1440), sem_madeira: semMadeira, valor, valor_aprox: aprox > 0 };
+      posicao: p.posicao, prazo_comercial: p.prazo_combinado || padrao, prazo_padrao: padrao, trabalho_min: Math.round(trab), espera_dias: Math.ceil(esp / 1440), sem_madeira: semMadeira, valor: tipo === 'cliente' ? valor : 0, valor_aprox: tipo === 'cliente' && aprox > 0, tipo_sensio: TS[String(p.numero)] || null };
   });
   return { hoje, proximo_util: workday(hoje, 1, fer), pedidos: r, pecasEstoque, ritmo, feriados: [...fer], semMad };
 }
@@ -980,10 +983,13 @@ const app = {
             for (const k of cs) { resto[k.insumo_id] = (resto[k.insumo_id] || 0) - k.qtd * da; const P = precisa[k.insumo_id] = precisa[k.insumo_id] || { nome: k.nome, q: 0, tem: +(saldo[k.insumo_id] || 0) }; P.q += k.qtd * x.n; }
             return { ...x, prazo: PZ[x.numero] || null, da, sem_composicao: !cs.length, blocos: cs.map(k => `${+(k.qtd * x.n).toFixed(2)} × ${k.nome}`).join(' + ') }; });
         const madeira = Object.values(precisa).map(x => ({ ...x, q: +x.q.toFixed(2), tem: +x.tem.toFixed(2), falta: +Math.max(0, x.q - x.tem).toFixed(2) })).sort((a, b) => b.falta - a.falta || a.nome.localeCompare(b.nome));
+        // Pátio: blocos que temos, quantos já têm dono (peça de pedido esperando OP) e quantos estão livres
+        const nomesP = Object.fromEntries((await all(DB, "select id, nome from item where nome like 'Bloco%' and id in (select item_id from estoque_mov where deposito_id=? group by item_id having sum(qtd) > 0.001)", DEP_PATIO)).map(i => [i.id, i.nome]));
+        const patio = Object.entries(saldo).filter(([id, q]) => q > 0.001 && nomesP[id]).map(([id, q]) => { const dono = Math.min(q, (precisa[id] || {}).q || 0); return { nome: nomesP[id], tem: +q.toFixed(2), dono: +dono.toFixed(2), livre: +(q - dono).toFixed(2) }; }).sort((a, b) => a.nome.localeCompare(b.nome));
         const em7 = dIso(new Date(Date.parse(c.hoje + 'T12:00:00Z') + 7 * 864e5));
         const vencendo = abertos.filter(x => x.prazo && x.prazo <= em7 && ['Em produção', 'Pronto / embalagem'].includes(x.status)).sort((a, b) => a.prazo.localeCompare(b.prazo))
           .map(x => ({ numero: x.numero, cliente: x.cliente, prazo: x.prazo, status: x.status, cont: x.cont, posicao: x.posicao }));
-        return json(req, { hoje: c.hoje, vencendo, sem_madeira_itens: sm, madeira, ops, sem_madeira: soma('Aguardando madeira'), qualidade: soma('Controle de qualidade'), prontas: soma('Prontas'),
+        return json(req, { hoje: c.hoje, vencendo, sem_madeira_itens: sm, madeira, patio, ops, sem_madeira: soma('Aguardando madeira'), qualidade: soma('Controle de qualidade'), prontas: soma('Prontas'),
           sem_madeira_pedidos: abertos.filter(x => (x.cont || {})['Aguardando madeira']).map(x => ({ numero: x.numero, cliente: x.cliente, n: x.cont['Aguardando madeira'], texto: x.etapas['Aguardando madeira'] })),
           qualidade_pedidos: abertos.filter(x => (x.cont || {})['Controle de qualidade']).map(x => ({ numero: x.numero, cliente: x.cliente, n: x.cont['Controle de qualidade'], texto: x.etapas['Controle de qualidade'] })),
           prontas_pedidos: abertos.filter(x => (x.cont || {})['Prontas']).map(x => ({ numero: x.numero, cliente: x.cliente, n: x.cont['Prontas'], texto: x.etapas['Prontas'] })) });
@@ -2085,13 +2091,20 @@ const app = {
           from op_operacao oo join op on op.id=oo.op_id join operacao_tipo t on t.id=oo.operacao_tipo_id
           join funcionario f on f.id=oo.funcionario_id left join setor s on s.id=f.setor_id
           where oo.status='finalizado' and t.espera=0 and coalesce(t.so_clique,0)=0 and oo.fim between ? and ? group by f.id order by s.id, f.nome`, de, ate);
+        const porPessoaEtapa = await all(DB, `select f.id, f.nome funcionario, s.nome setor, t.nome etapa, count(*) operacoes, sum(op.qtd) pecas,
+            sum(oo.minutos) minutos_reais, sum(oo.tempo_unit_min*op.qtd) minutos_padrao,
+            sum(case when oo.minutos>=1 and oo.sem_registro=0 then oo.tempo_unit_min*op.qtd else 0 end) padrao_medido,
+            sum(case when oo.minutos>=1 and oo.sem_registro=0 then oo.minutos else 0 end) minutos_medidos, sum(oo.sem_registro=1) sem_registro
+          from op_operacao oo join op on op.id=oo.op_id join operacao_tipo t on t.id=oo.operacao_tipo_id
+          join funcionario f on f.id=oo.funcionario_id left join setor s on s.id=f.setor_id
+          where oo.status='finalizado' and t.espera=0 and coalesce(t.so_clique,0)=0 and oo.fim between ? and ? group by f.id, t.id order by s.id, f.nome, t.id`, de, ate);
         const detalhe = await all(DB, `select oo.fim, f.nome funcionario, t.nome operacao, op.codigo, i.nome item, op.qtd, oo.minutos, oo.sem_registro, oo.tempo_unit_min*op.qtd padrao
           from op_operacao oo join op on op.id=oo.op_id join operacao_tipo t on t.id=oo.operacao_tipo_id join item i on i.id=op.item_id
           left join funcionario f on f.id=oo.funcionario_id
           where oo.status='finalizado' and t.espera=0 and coalesce(t.so_clique,0)=0 and oo.fim between ? and ? order by oo.fim desc limit 300`, de, ate);
         const finalizadas = await all(DB, `select op.codigo, i.nome item, op.qtd, op.finalizado_em from op join item i on i.id=op.item_id
           where op.status='finalizada' and op.finalizado_em between ? and ? order by op.finalizado_em desc`, de, ate);
-        return json(req, { porPessoa, detalhe, finalizadas });
+        return json(req, { porPessoa, porPessoaEtapa, detalhe, finalizadas });
       }
 
       return json(req, { erro: 'Rota não encontrada' }, 404);
