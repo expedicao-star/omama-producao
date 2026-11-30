@@ -162,9 +162,10 @@ const MENU_PERM=[['Comercial',[['com','◆','Fila de pedidos (mudar ordem e praz
 let fechados=[]; try{ fechados=JSON.parse(ls.get('menuFechado')||'[]'); }catch(e){}
 const pode=t=>!!EU&&(/^com_/.test(t)&&(t='com'),t==='mapa'&&(t='painel'),t==='apont'&&(t='rel'),t==='custo'&&(t='rel'),t==='cli'&&(t='ped'),t==='ins'&&(t='estoque'),EU.admin||(['usu','perm'].includes(t)?false:(EU.permissoes||[]).includes(t)));
 function menu(){
-  const fin=S.tab==='fin'; document.body.classList.toggle('fin',fin); if(fin&&!S.fsub) S.fsub=ls.get('fsub')||'resumo';
-  const mb=$('#modo'); mb.textContent=fin?'FINANCEIRO':'PRODUÇÃO'; mb.classList.toggle('troca',pode('fin'));
-  mb.onclick=()=>{ if(!pode('fin')) return; if(fin){ const a=ls.get('abaProd'); S.tab=a&&a!=='fin'&&pode(a)?a:(MENU.flatMap(x=>x[1]).map(x=>x[0]).find(pode)||'nada'); } else { ls.set('abaProd',S.tab); S.tab='fin'; } ls.set('aba',S.tab); document.body.classList.remove('menu'); menu(); render(); };
+  if(S.tab==='fin') S.tab='painel'; // financeiro fica no Sensio (30/11/2026)
+  const fin=false; document.body.classList.toggle('fin',fin); if(fin&&!S.fsub) S.fsub=ls.get('fsub')||'resumo';
+  const mb=$('#modo'); mb.textContent=fin?'FINANCEIRO':'PRODUÇÃO'; mb.classList.toggle('troca',false);
+  mb.onclick=()=>{ return; if(fin){ const a=ls.get('abaProd'); S.tab=a&&a!=='fin'&&pode(a)?a:(MENU.flatMap(x=>x[1]).map(x=>x[0]).find(pode)||'nada'); } else { ls.set('abaProd',S.tab); S.tab='fin'; } ls.set('aba',S.tab); document.body.classList.remove('menu'); menu(); render(); };
   $('#side').innerHTML=(fin?MENU_FIN.map(([g,its])=>`<button class="gh" data-g="${g}">${g}<i>▾</i></button><div>${its.map(([k,ic,n])=>`<button class="gi ${S.fsub===k?'on':''}" data-fsm="${k}"><b>${ic}</b>${n}</button>`).join('')}</div>`).join(''):MENU.map(([g,its])=>[g,its.filter(([t])=>pode(t))]).filter(([g,its])=>its.length).map(([g,its])=>`<button class="gh ${fechados.includes(g)?'fechado':''}" data-g="${g}">${g}<i>▾</i></button>
     <div ${fechados.includes(g)?'style="display:none"':''}>${its.map(([t,ic,n])=>`<button class="gi ${S.tab===t?'on':''}" data-t="${t}"><b>${ic}</b>${n}</button>`).join('')}</div>`).join(''))
     +`<div style="border-top:1px solid var(--line);margin-top:14px;padding-top:10px"><div class="mut" style="padding:4px 18px">Entrou como <b>${esc(EU&&EU.nome||'')}</b>${EU&&EU.admin?' · admin':''}</div>${EU&&EU.admin?`<button class="gi ${S.tab==='usu'?'on':''}" data-t="usu"><b>⚿</b>Usuários</button><button class="gi ${S.tab==='perm'?'on':''}" data-t="perm"><b>☑</b>Permissões</button>`:''}<button class="gi" id="senha" style="color:var(--mut)"><b>✱</b>Trocar minha senha</button><button class="gi" id="sair" style="color:var(--mut)"><b>⏻</b>Sair</button></div>`;
@@ -425,8 +426,8 @@ const abrirOp = tenta(async codigo=>{
 
 // ===== pedidos
 async function tPedidos(){
-  app.innerHTML = `<div class="row"><input id="bp" placeholder="Buscar pedido ou cliente" value="${esc(S.bp||'')}" style="flex:1"><button class="btn" id="novo">+ Novo pedido</button></div><div class="mut" id="sv8" style="margin-top:6px"></div><br><div id="pl" class="vazio">Carregando…</div>`;
-  $('#novo').onclick=novoPedido;
+  app.innerHTML = `<div class="row"><input id="bp" placeholder="Buscar pedido ou cliente" value="${esc(S.bp||'')}" style="flex:1"><span class="mut" style="align-self:center">Pedido novo: lança no Sensio (entra aqui sozinho)</span></div><div class="mut" id="sv8" style="margin-top:6px"></div><br><div id="pl" class="vazio">Carregando…</div>`;
+  if($('#novo')) $('#novo').onclick=novoPedido;
   
   const l=await api('/api/pedidos');
   const desenha=()=>{ const b=(S.bp||'').toLowerCase(); const f=l.filter(p=>!b||String(p.numero).includes(b)||(p.cliente||'').toLowerCase().includes(b)); $('#pl').className='';
@@ -709,10 +710,10 @@ function comPedidos(d,P){
     $('#cl').querySelectorAll('[data-aped]').forEach(b=>b.onclick=()=>abrirPedido(b.dataset.aped));
     $('#cl').querySelectorAll('[data-pri]').forEach(s=>s.onchange=tenta(async()=>{ await api('/api/comercial/pedido/'+encodeURIComponent(s.dataset.pri),{prioridade:s.value}); const p=P.find(x=>x.numero===s.dataset.pri); p.prioridade=s.value?+s.value:null; toast('✓ Prioridade do pedido '+s.dataset.pri+(s.value?': '+s.value:' tirada')); })); };
   $('#cc').className='card'; $('#cc').style.overflowX='auto';
-  $('#cc').innerHTML=`<div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn" id="cnovo">+ Novo pedido</button><input id="cb" placeholder="Buscar pedido ou cliente" style="flex:1;min-width:160px">${[['abertos','Em aberto'],['todos','Todos']].map(([k,n])=>`<button class="st ${S.cfil===k?'on blue':''}" data-cf="${k}">${n}</button>`).join('')}</div>
+  $('#cc').innerHTML=`<div class="row" style="gap:6px;flex-wrap:wrap"><span class="mut" style="align-self:center">Pedido novo: lança no Sensio</span><input id="cb" placeholder="Buscar pedido ou cliente" style="flex:1;min-width:160px">${[['abertos','Em aberto'],['todos','Todos']].map(([k,n])=>`<button class="st ${S.cfil===k?'on blue':''}" data-cf="${k}">${n}</button>`).join('')}</div>
     <p class="mut">A ordem e o prazo se mudam na Fila de pedidos. Clique no número pra abrir o pedido (lá tem \"Editar pedido\"); no ✎ muda coleta, entrega e observações.</p><div id="cl"></div>`;
   $('#cc').querySelectorAll('[data-cf]').forEach(b=>b.onclick=()=>{ S.cfil=b.dataset.cf; comPedidos(d,P); });
-  $('#cb').oninput=desenha; $('#cnovo').onclick=()=>pedidoForm(); desenha();
+  $('#cb').oninput=desenha; if($('#cnovo')) $('#cnovo').onclick=()=>pedidoForm(); desenha();
 }
 // ===== Lançar / editar pedido (como no Sensio): cliente, peças com preço, desconto, frete, parcelas → Financeiro
 const brl2 = v => Number(v||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
