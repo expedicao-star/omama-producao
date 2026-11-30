@@ -2086,15 +2086,15 @@ const app = {
         const de = q('de') + ' 00:00:00', ate = q('ate') + ' 23:59:59';
         const porPessoa = await all(DB, `select f.id, f.nome funcionario, s.nome setor, count(*) operacoes, sum(op.qtd) pecas,
             sum(oo.minutos) minutos_reais, sum(oo.tempo_unit_min*op.qtd) minutos_padrao,
-            sum(case when oo.minutos>=1 and oo.sem_registro=0 then oo.tempo_unit_min*op.qtd else 0 end) padrao_medido,
-            sum(case when oo.minutos>=1 and oo.sem_registro=0 then oo.minutos else 0 end) minutos_medidos, sum(oo.sem_registro=1) sem_registro
+            sum(case when oo.minutos>=1 and oo.sem_registro=0 and (coalesce(oo.revisado,0)=1 or (oo.tempo_unit_min*op.qtd>0 and oo.minutos between 0.3*oo.tempo_unit_min*op.qtd and 3*oo.tempo_unit_min*op.qtd)) then oo.tempo_unit_min*op.qtd else 0 end) padrao_medido,
+            sum(case when oo.minutos>=1 and oo.sem_registro=0 and (coalesce(oo.revisado,0)=1 or (oo.tempo_unit_min*op.qtd>0 and oo.minutos between 0.3*oo.tempo_unit_min*op.qtd and 3*oo.tempo_unit_min*op.qtd)) then oo.minutos else 0 end) minutos_medidos, sum(oo.sem_registro=1) sem_registro, sum(case when oo.minutos>=1 and oo.sem_registro=0 and (coalesce(oo.revisado,0)=1 or (oo.tempo_unit_min*op.qtd>0 and oo.minutos between 0.3*oo.tempo_unit_min*op.qtd and 3*oo.tempo_unit_min*op.qtd)) then 0 else 1 end) nao_medidas
           from op_operacao oo join op on op.id=oo.op_id join operacao_tipo t on t.id=oo.operacao_tipo_id
           join funcionario f on f.id=oo.funcionario_id left join setor s on s.id=f.setor_id
           where oo.status='finalizado' and t.espera=0 and coalesce(t.so_clique,0)=0 and oo.fim between ? and ? group by f.id order by s.id, f.nome`, de, ate);
         const porPessoaEtapa = await all(DB, `select f.id, f.nome funcionario, s.nome setor, t.nome etapa, count(*) operacoes, sum(op.qtd) pecas,
             sum(oo.minutos) minutos_reais, sum(oo.tempo_unit_min*op.qtd) minutos_padrao,
-            sum(case when oo.minutos>=1 and oo.sem_registro=0 then oo.tempo_unit_min*op.qtd else 0 end) padrao_medido,
-            sum(case when oo.minutos>=1 and oo.sem_registro=0 then oo.minutos else 0 end) minutos_medidos, sum(oo.sem_registro=1) sem_registro
+            sum(case when oo.minutos>=1 and oo.sem_registro=0 and (coalesce(oo.revisado,0)=1 or (oo.tempo_unit_min*op.qtd>0 and oo.minutos between 0.3*oo.tempo_unit_min*op.qtd and 3*oo.tempo_unit_min*op.qtd)) then oo.tempo_unit_min*op.qtd else 0 end) padrao_medido,
+            sum(case when oo.minutos>=1 and oo.sem_registro=0 and (coalesce(oo.revisado,0)=1 or (oo.tempo_unit_min*op.qtd>0 and oo.minutos between 0.3*oo.tempo_unit_min*op.qtd and 3*oo.tempo_unit_min*op.qtd)) then oo.minutos else 0 end) minutos_medidos, sum(oo.sem_registro=1) sem_registro, sum(case when oo.minutos>=1 and oo.sem_registro=0 and (coalesce(oo.revisado,0)=1 or (oo.tempo_unit_min*op.qtd>0 and oo.minutos between 0.3*oo.tempo_unit_min*op.qtd and 3*oo.tempo_unit_min*op.qtd)) then 0 else 1 end) nao_medidas
           from op_operacao oo join op on op.id=oo.op_id join operacao_tipo t on t.id=oo.operacao_tipo_id
           join funcionario f on f.id=oo.funcionario_id left join setor s on s.id=f.setor_id
           where oo.status='finalizado' and t.espera=0 and coalesce(t.so_clique,0)=0 and oo.fim between ? and ? group by f.id, t.id order by s.id, f.nome, t.id`, de, ate);
