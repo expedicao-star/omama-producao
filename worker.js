@@ -465,7 +465,7 @@ async function comercial(DB) {
       else if (env === tot) status = 'Transportadora';
       else status = 'Pronto / embalagem';
     }
-    const tipo = (!p.tipo || p.tipo === 'cliente') && tipoSensio(TS[String(p.numero)] || '') || p.tipo || 'cliente', posVenda = POS_VENDA.includes(tipo);
+    const tipo = (!p.tipo || p.tipo === 'cliente') && (/showroom/i.test(p.cliente || '') && TS[String(p.numero)] ? 'showroom' : tipoSensio(TS[String(p.numero)] || '')) || p.tipo || 'cliente', posVenda = POS_VENDA.includes(tipo);
     const padrao = p.prazo_v8 || prazoPadrao(p.data_pagamento, fer);
     const prazo = ['Transportadora', 'Entregue', 'Cancelada', 'Em Avaliação'].includes(status) ? null : (p.prazo_combinado || padrao);
     const meta = prazo;
