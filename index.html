@@ -2081,18 +2081,24 @@ async function tPonto(){
   clearInterval(PT_REL); clearInterval(PT_Q); clearTimeout(PT_LOOP); ptPararCam();
   app.innerHTML=`<div class="ptopo"><div><div id="pclk" class="pclk"></div><div id="pdt" class="mut" style="font-size:16px"></div></div><div class="row" style="gap:14px;align-items:flex-end">${(document.querySelector('header .omama-r')||{outerHTML:''}).outerHTML.replace('class="omama-r"','class="omama-p"')}<button class="btn sec sm noprint" id="pfs">⛶ Tela cheia</button></div></div>
     <div class="pface"><div class="pcam pcamg"><video id="pfv" autoplay playsinline muted></video><div id="pfm" class="pfmsg">Ligando a câmera…</div></div></div>
-    <p class="mut" style="font-size:15px;margin-top:14px">Não reconheceu? Toque no seu nome e use o PIN.</p><div id="pgr" class="pgrid vazio">Carregando…</div>`;
+    ${EU&&EU.admin?'<p class="mut" style="font-size:15px;margin-top:14px">Não reconheceu? Toque no seu nome e use o PIN.</p><div id="pgr" class="pgrid vazio">Carregando…</div>':'<div class="row" style="justify-content:center;margin-top:14px"><button class="btn sec" id="ppin" style="font-size:18px;padding:12px 22px">Não reconheceu? Bater com PIN</button></div>'}`;
   const vivo=()=>S.tab==='ponto'&&$('#pclk');
   const rel=()=>{ if(!vivo()){ clearInterval(PT_REL); clearInterval(PT_Q); clearTimeout(PT_LOOP); ptPararCam(); return; } const d=new Date(); $('#pclk').textContent=d.toLocaleTimeString('pt-BR'); $('#pdt').textContent=d.toLocaleDateString('pt-BR',{weekday:'long',day:'2-digit',month:'long'}); };
   rel(); PT_REL=setInterval(rel,1000);
   $('#pfs').onclick=()=>{ if(document.fullscreenElement){ document.exitFullscreen(); return; } document.body.classList.add('tv'); (document.documentElement.requestFullscreen||(()=>Promise.resolve())).call(document.documentElement).catch(()=>{}); };
   document.onfullscreenchange=()=>{ if(!document.fullscreenElement&&S.tab==='ponto') document.body.classList.remove('tv'); };
   let Q={pessoas:[]}, ROST=[], pausa=false;
+  // quem bateu ou não só aparece pro administrador; no tablet fica só o botão do PIN, com a lista de nomes sem situação
+  const comPin=p=>{ if(!p.tem_pin) return toast(p.nome+' não tem PIN. Bata pelo rosto ou peça um PIN ao administrador.',1); pausa=true; ptBater(p,()=>{ pausa=false; carregar(); }); };
+  if($('#ppin')) $('#ppin').onclick=()=>{ const L=Q.pessoas.filter(p=>p.tem_pin).sort((a,b)=>a.nome.localeCompare(b.nome));
+    modal(`<div class="row" style="justify-content:space-between"><h2 style="margin:0">Quem é você?</h2><button class="btn sec sm" id="pnx">Cancelar</button></div>
+      <div class="pgrid" style="margin-top:10px">${L.map(p=>`<button class="pbt" data-q="${p.id}"><b>${esc(p.nome)}</b></button>`).join('')||'<div class="vazio">Ninguém tem PIN.</div>'}</div>`);
+    $('#pnx').onclick=()=>modal(''); $('#modal').querySelectorAll('[data-q]').forEach(b=>b.onclick=()=>{ modal(''); comPin(Q.pessoas.find(x=>x.id===+b.dataset.q)); }); };
   const carregar=async()=>{ if(!vivo()) return; try{ [Q,ROST]=await Promise.all([api('/api/ponto/quadro'),api('/api/ponto/rostos')]); }catch(e){ return; } if(!$('#pgr')) return;
     $('#pgr').className='pgrid';
     $('#pgr').innerHTML=Q.pessoas.map(p=>{ const u=p.batidas[p.batidas.length-1], usa=p.tem_pin||p.tem_rosto; const st=!usa?['não usa o ponto','#bbb']:!p.batidas.length?['ainda não bateu','var(--line)']:p.dentro?['trabalhando desde '+u,'var(--ok)']:p.batidas.length===2&&!p.livre?['no almoço desde '+u,'var(--mid)']:['saiu '+u,'var(--mut)'];
       return `<button class="pbt" data-p="${p.id}" style="border-left-color:${st[1]};${usa?'':'opacity:.5'}"><b>${esc(p.nome)}</b><small>${esc(st[0])}${p.tem_rosto?'':usa?' · sem rosto':''}</small></button>`; }).join('')||'<div class="vazio">Nenhum funcionário ativo.</div>';
-    $('#pgr').querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{ const p=Q.pessoas.find(x=>x.id===+b.dataset.p); if(!p.tem_pin) return toast(p.nome+' não tem PIN. Bata pelo rosto ou peça um PIN ao administrador.',1); pausa=true; ptBater(p,()=>{ pausa=false; carregar(); }); }); };
+    $('#pgr').querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>comPin(Q.pessoas.find(x=>x.id===+b.dataset.p))); };
   await carregar(); PT_Q=setInterval(carregar,60000);
   const msg=(t,c)=>{ const e=$('#pfm'); if(e){ e.textContent=t; e.className='pfmsg'+(c?' '+c:''); } };
   try{ PT_CAM=await camLigar($('#pfv')); }catch(e){ return msg('Câmera não ligou. Libere a câmera no navegador ou use o PIN.','bad'); }
