@@ -148,7 +148,12 @@ const PONTO_DDL = ["create table if not exists ponto (id integer primary key, fu
   "alter table funcionario add column pin_hash text", "create table if not exists ponto_rosto (id integer primary key, funcionario_id int not null, descritor text not null, foto text, criado_em text default (datetime('now')))", "create index if not exists ponto_rosto_func on ponto_rosto(funcionario_id)", "alter table presenca add column auto int not null default 0", "alter table funcionario add column ponto_livre int not null default 0",
   "insert into funcionario(nome, setor_id, ativo, ponto_livre) select 'Emanuel', null, 1, 1 where not exists (select 1 from migracao where nome='ponto_emanuel') and not exists (select 1 from funcionario where nome like 'Emanuel%')", "insert or ignore into migracao values('ponto_emanuel')",
   "create table if not exists ponto_codigo (id integer primary key, funcionario_id int not null, data text not null, codigo_hash text not null, motivo text, criado_por text, criado_em text default (datetime('now')), usado_em text, ponto_id int)",
-  "update ponto_param set v='1' where k='trava' and not exists (select 1 from migracao where nome='ponto_trava1')", "insert or ignore into migracao values('ponto_trava1')"];
+  "update ponto_param set v='1' where k='trava' and not exists (select 1 from migracao where nome='ponto_trava1')", "insert or ignore into migracao values('ponto_trava1')",
+  // teste do Emanuel (01/12): vira funcionário normal no ponto, com entrada 07:00 e saída do almoço 11:00 de hoje
+  "update funcionario set ponto_livre=0 where nome='Emanuel' and not exists (select 1 from migracao where nome='teste_emanuel1')",
+  "insert into ponto(funcionario_id, data, hora, origem, obs, usuario_nome) select f.id, date('now','-4 hours'), date('now','-4 hours') || ' 11:00:00', 'ajuste', 'teste pedido pelo Emanuel', 'Claude' from funcionario f where f.nome='Emanuel' and not exists (select 1 from migracao where nome='teste_emanuel1')",
+  "insert into ponto(funcionario_id, data, hora, origem, obs, usuario_nome) select f.id, date('now','-4 hours'), date('now','-4 hours') || ' 15:00:00', 'ajuste', 'teste pedido pelo Emanuel', 'Claude' from funcionario f where f.nome='Emanuel' and not exists (select 1 from migracao where nome='teste_emanuel1')",
+  "insert or ignore into migracao values('teste_emanuel1')"];
 // reconhecimento facial: descritor de 128 números (face-api no tablet); o servidor confere a distância com os rostos cadastrados
 const USA_PONTO = "(f.pin_hash is not null or exists (select 1 from ponto_rosto r where r.funcionario_id=f.id))";
 const LIMIAR_ROSTO = 0.5;
