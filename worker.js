@@ -218,7 +218,7 @@ function calcPonto(bat, jor, status, feriado, tol, ehHoje) {
 async function pontoBase(DB) {
   const [J, P, F, L, BH] = await Promise.all([all(DB, 'select * from ponto_jornada'), all(DB, 'select k, v from ponto_param'), all(DB, 'select data from feriado').catch(() => []), all(DB, 'select id from funcionario where ponto_livre=1').catch(() => []), all(DB, 'select id from funcionario where banco_horas=1').catch(() => [])]);
   const prm = Object.fromEntries(P.map(x => [x.k, x.v]));
-  return { jor: Object.fromEntries(J.map(j => [j.dia, j])), tol: Number(prm.tolerancia ?? 10), trava: prm.trava === '1', inicio: prm.inicio || hojeManaus(), fechado: prm.fechado_ate || null, fer: new Set(F.map(f => f.data)), livre: new Set(L.map(x => x.id)), banco: new Set(BH.map(x => x.id)) };
+  return { jor: Object.fromEntries(J.map(j => [j.dia, j])), tol: Number(prm.tolerancia ?? 10), trava: prm.trava === '1', inicio: prm.inicio || hojeManaus(), fechado: prm.fechado_ate || null, fecha: Math.max(0, Math.min(28, Number(prm.fecha_dia ?? 26) || 0)), fer: new Set(F.map(f => f.data)), livre: new Set(L.map(x => x.id)), banco: new Set(BH.map(x => x.id)) };
 }
 // monta os dias (de..ate) de cada pessoa com batidas, presença e conta
 async function pontoDias(DB, de, ate, fids) {
@@ -912,11 +912,13 @@ const app = {
       }
       if (p === '/api/ponto/espelho') {
         const mes = /^\d{4}-\d{2}$/.test(q('mes') || '') ? q('mes') : hojeManaus().slice(0, 7);
-        const de = mes + '-01', fim = dIso(new Date(Date.UTC(+mes.slice(0, 4), +mes.slice(5, 7), 0)));
+        const b0 = await pontoBase(DB), fd = b0.fecha; // fechamento: com dia 26, "novembro" = 27/10 a 26/11 (folha de ponto da OMAMA)
+        const de = fd ? dIso(new Date(Date.UTC(+mes.slice(0, 4), +mes.slice(5, 7) - 2, fd + 1))) : mes + '-01';
+        const fim = fd ? mes + '-' + String(fd).padStart(2, '0') : dIso(new Date(Date.UTC(+mes.slice(0, 4), +mes.slice(5, 7), 0)));
         const fid = Number(q('funcionario_id')) || null;
         const fs = await all(DB, `select f.id, f.nome, s.nome setor from funcionario f left join setor s on s.id=f.setor_id where ${fid ? 'f.id=' + fid : 'f.ativo=1 and ' + USA_PONTO} order by s.id, f.nome`);
         if (!fs.length) return json(req, { mes, pessoas: [] });
-        const b0 = await pontoBase(DB), ini = b0.inicio < de ? b0.inicio : de;
+        const ini = b0.inicio < de ? b0.inicio : de;
         const P = await pontoDias(DB, ini, fim, fs.map(f => f.id));
         const pessoas = fs.map(f => {
           const dias = [], tot = { trabalhado: 0, previsto: 0, extra: 0, extra50: 0, extra100: 0, falta: 0, saldo: 0, atrasos: 0, faltas: 0 }; let banco = 0;
@@ -1011,7 +1013,7 @@ const app = {
       if (p === '/api/ponto/config' && req.method === 'GET') {
         const [b, fs] = await Promise.all([pontoBase(DB), all(DB, 'select f.id, f.nome, s.nome setor, f.pin_hash is not null tem_pin, (select count(*) from ponto_rosto r where r.funcionario_id=f.id) rostos, coalesce(f.banco_horas,0) banco_horas from funcionario f left join setor s on s.id=f.setor_id where f.ativo=1 order by s.id, f.nome')]);
         const vz = await one(DB, "select v from ponto_param where k='voz_id'");
-        return json(req, { voz_id: (vz && vz.v) || VOZ_PADRAO, voz_chave: !!env.ELEVENLABS_API_KEY, jornada: [0, 1, 2, 3, 4, 5, 6].map(d => b.jor[d] || { dia: d }), tolerancia: b.tol, trava: b.trava, inicio: b.inicio, pessoas: fs.map(f => ({ ...f, tem_pin: !!f.tem_pin, tem_rosto: f.rostos > 0 })) });
+        return json(req, { fecha_dia: b.fecha, voz_id: (vz && vz.v) || VOZ_PADRAO, voz_chave: !!env.ELEVENLABS_API_KEY, jornada: [0, 1, 2, 3, 4, 5, 6].map(d => b.jor[d] || { dia: d }), tolerancia: b.tol, trava: b.trava, inicio: b.inicio, pessoas: fs.map(f => ({ ...f, tem_pin: !!f.tem_pin, tem_rosto: f.rostos > 0 })) });
       }
       if (p === '/api/ponto/config' && req.method === 'POST') {
         const ok = s => !s || /^\d{2}:\d{2}$/.test(s), st = [];
@@ -1023,6 +1025,7 @@ const app = {
         if (body.tolerancia !== undefined) st.push(DB.prepare("insert or replace into ponto_param values('tolerancia', ?)").bind(String(Math.max(0, Math.min(60, Number(body.tolerancia) || 0)))));
         if (body.voz_id !== undefined && /^[A-Za-z0-9]{10,40}$/.test(String(body.voz_id).trim())) st.push(DB.prepare("insert or replace into ponto_param values('voz_id', ?)").bind(String(body.voz_id).trim()));
         if (body.trava !== undefined) st.push(DB.prepare("insert or replace into ponto_param values('trava', ?)").bind(body.trava ? '1' : '0'));
+        if (body.fecha_dia !== undefined) st.push(DB.prepare("insert or replace into ponto_param values('fecha_dia', ?)").bind(String(Math.max(0, Math.min(28, Number(body.fecha_dia) || 0)))));
         if (body.inicio && /^\d{4}-\d{2}-\d{2}$/.test(body.inicio)) st.push(DB.prepare("insert or replace into ponto_param values('inicio', ?)").bind(body.inicio), DB.prepare("delete from ponto_param where k='fechado_ate'"));
         if (st.length) await DB.batch(st);
         ultFechaPonto = 0;
