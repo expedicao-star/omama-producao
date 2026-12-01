@@ -178,7 +178,10 @@ const PONTO_DDL = ["create table if not exists ponto (id integer primary key, fu
   "insert or ignore into migracao values('zera_ponto4')",
   "delete from ponto_foto where not exists (select 1 from migracao where nome='zera_ponto5')", "delete from ponto where not exists (select 1 from migracao where nome='zera_ponto5')", "delete from ponto_codigo where not exists (select 1 from migracao where nome='zera_ponto5')", "delete from presenca where auto=1 and not exists (select 1 from migracao where nome='zera_ponto5')", "delete from ponto_param where k='fechado_ate' and not exists (select 1 from migracao where nome='zera_ponto5')",
   "insert or ignore into migracao values('zera_ponto5')",
-  "create table if not exists ponto_voz (chave text primary key, audio text, criado_em text default (datetime('now')))"];
+  "create table if not exists ponto_voz (chave text primary key, audio text, criado_em text default (datetime('now')))",
+  // banco de horas só pra quem tem (01/12: só o Emanuel; os outros recebem hora extra paga)
+  "alter table funcionario add column banco_horas int not null default 0",
+  "update funcionario set banco_horas=1, ponto_livre=0 where id=18 and not exists (select 1 from migracao where nome='banco_emanuel')", "insert or ignore into migracao values('banco_emanuel')"];
 // reconhecimento facial: descritor de 128 números (face-api no tablet); o servidor confere a distância com os rostos cadastrados
 const USA_PONTO = "(f.pin_hash is not null or exists (select 1 from ponto_rosto r where r.funcionario_id=f.id))";
 const LIMIAR_ROSTO = 0.5;
@@ -213,9 +216,9 @@ function calcPonto(bat, jor, status, feriado, tol, ehHoje) {
   return { trabalhado: Math.round(trab), previsto, saldo: Math.round(saldo), atraso, saiu_cedo: saiuCedo, aberto, incompleto: aberto && !ehHoje, util };
 }
 async function pontoBase(DB) {
-  const [J, P, F, L] = await Promise.all([all(DB, 'select * from ponto_jornada'), all(DB, 'select k, v from ponto_param'), all(DB, 'select data from feriado').catch(() => []), all(DB, 'select id from funcionario where ponto_livre=1').catch(() => [])]);
+  const [J, P, F, L, BH] = await Promise.all([all(DB, 'select * from ponto_jornada'), all(DB, 'select k, v from ponto_param'), all(DB, 'select data from feriado').catch(() => []), all(DB, 'select id from funcionario where ponto_livre=1').catch(() => []), all(DB, 'select id from funcionario where banco_horas=1').catch(() => [])]);
   const prm = Object.fromEntries(P.map(x => [x.k, x.v]));
-  return { jor: Object.fromEntries(J.map(j => [j.dia, j])), tol: Number(prm.tolerancia ?? 10), trava: prm.trava === '1', inicio: prm.inicio || hojeManaus(), fechado: prm.fechado_ate || null, fer: new Set(F.map(f => f.data)), livre: new Set(L.map(x => x.id)) };
+  return { jor: Object.fromEntries(J.map(j => [j.dia, j])), tol: Number(prm.tolerancia ?? 10), trava: prm.trava === '1', inicio: prm.inicio || hojeManaus(), fechado: prm.fechado_ate || null, fer: new Set(F.map(f => f.data)), livre: new Set(L.map(x => x.id)), banco: new Set(BH.map(x => x.id)) };
 }
 // monta os dias (de..ate) de cada pessoa com batidas, presença e conta
 async function pontoDias(DB, de, ate, fids) {
@@ -916,7 +919,7 @@ const app = {
         const b0 = await pontoBase(DB), ini = b0.inicio < de ? b0.inicio : de;
         const P = await pontoDias(DB, ini, fim, fs.map(f => f.id));
         const pessoas = fs.map(f => {
-          const dias = [], tot = { trabalhado: 0, previsto: 0, extra: 0, falta: 0, saldo: 0, atrasos: 0, faltas: 0 }; let banco = 0;
+          const dias = [], tot = { trabalhado: 0, previsto: 0, extra: 0, extra50: 0, extra100: 0, falta: 0, saldo: 0, atrasos: 0, faltas: 0 }; let banco = 0;
           for (let d = new Date(ini + 'T12:00:00Z'); dIso(d) <= fim; d.setUTCDate(d.getUTCDate() + 1)) {
             const ds = dIso(d), x = P.dia(f.id, ds), conta = !x.fora_periodo && !x.hoje;
             if (conta) banco += x.saldo;
@@ -924,10 +927,10 @@ const app = {
             dias.push(x);
             if (!conta) continue;
             tot.trabalhado += x.trabalhado; tot.previsto += x.previsto; tot.saldo += x.saldo;
-            if (x.saldo > 0) tot.extra += x.saldo; else tot.falta -= x.saldo;
+            if (x.saldo > 0) { tot.extra += x.saldo; if (x.dow === 0 || x.feriado) tot.extra100 += x.saldo; else tot.extra50 += x.saldo; } else tot.falta -= x.saldo; // extra paga: domingo/feriado 100%, resto 50%
             if (x.atraso > b0.tol) tot.atrasos++; if (x.util && !x.batidas.some(y => !y.anulado) && !(x.presenca && ABONA.includes(x.presenca.status))) tot.faltas++;
           }
-          return { ...f, dias, tot, banco };
+          const bh = b0.banco.has(f.id); return { ...f, dias, tot, banco_horas: bh, banco: bh ? banco : null };
         });
         return json(req, { mes, de, ate: fim, inicio: b0.inicio, tolerancia: b0.tol, pessoas });
       }
@@ -994,6 +997,10 @@ const app = {
         await assidPeloPonto(DB, r.data, r.data, r.funcionario_id);
         return json(req, { ok: true });
       }
+      if (p === '/api/ponto/banco' && req.method === 'POST') { // quem tem banco de horas (o resto recebe hora extra paga)
+        await DB.prepare('update funcionario set banco_horas=? where id=?').bind(body.banco ? 1 : 0, Number(body.funcionario_id) || 0).run();
+        return json(req, { ok: true });
+      }
       if (p === '/api/ponto/pin' && req.method === 'POST') {
         const f = await one(DB, 'select * from funcionario where id=?', Number(body.funcionario_id)); if (!f) return json(req, { erro: 'Pessoa não encontrada' }, 400);
         const pin = String(body.pin || '');
@@ -1002,7 +1009,7 @@ const app = {
         return json(req, { ok: true });
       }
       if (p === '/api/ponto/config' && req.method === 'GET') {
-        const [b, fs] = await Promise.all([pontoBase(DB), all(DB, 'select f.id, f.nome, s.nome setor, f.pin_hash is not null tem_pin, (select count(*) from ponto_rosto r where r.funcionario_id=f.id) rostos from funcionario f left join setor s on s.id=f.setor_id where f.ativo=1 order by s.id, f.nome')]);
+        const [b, fs] = await Promise.all([pontoBase(DB), all(DB, 'select f.id, f.nome, s.nome setor, f.pin_hash is not null tem_pin, (select count(*) from ponto_rosto r where r.funcionario_id=f.id) rostos, coalesce(f.banco_horas,0) banco_horas from funcionario f left join setor s on s.id=f.setor_id where f.ativo=1 order by s.id, f.nome')]);
         const vz = await one(DB, "select v from ponto_param where k='voz_id'");
         return json(req, { voz_id: (vz && vz.v) || VOZ_PADRAO, voz_chave: !!env.ELEVENLABS_API_KEY, jornada: [0, 1, 2, 3, 4, 5, 6].map(d => b.jor[d] || { dia: d }), tolerancia: b.tol, trava: b.trava, inicio: b.inicio, pessoas: fs.map(f => ({ ...f, tem_pin: !!f.tem_pin, tem_rosto: f.rostos > 0 })) });
       }
