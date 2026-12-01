@@ -813,7 +813,9 @@ const app = {
           const lim = f.ponto_livre || !j0 || !j0.entrada || b0.fer.has(hoje) ? null : ant.length === 1 ? (j0.saida_almoco || j0.saida) : ant.length === 3 ? j0.saida : null;
           if (lim && agoraMin < hm(lim)) {
             const cod = String(body.codigo || '').trim();
-            if (!cod) return json(req, { erro: `${tipo} só a partir das ${lim}. Para sair antes, peça o código de saída antecipada ao administrador.`, precisa_codigo: true, tipo, a_partir: lim }, 400);
+            const tem = await one(DB, 'select count(*) n from ponto_codigo where funcionario_id=? and data=? and usado_em is null', f.id, hoje);
+            if (!tem.n) return json(req, { erro: `${tipo} só a partir das ${lim}. Não dá pra bater antes sem o administrador liberar a saída antecipada.`, bloqueado: true, tipo, a_partir: lim }, 400);
+            if (!cod) return json(req, { erro: `${tipo} antes das ${lim}: digite o código de saída antecipada.`, precisa_codigo: true, tipo, a_partir: lim }, 400);
             const c = await one(DB, 'select * from ponto_codigo where funcionario_id=? and data=? and codigo_hash=? and usado_em is null', f.id, hoje, await codHash(f.id, hoje, cod));
             if (!c) return json(req, { erro: 'Código errado, já usado ou não é de hoje', precisa_codigo: true, tipo, a_partir: lim }, 400);
             antecipada = c;
