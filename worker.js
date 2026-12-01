@@ -145,7 +145,12 @@ const PONTO_DDL = ["create table if not exists ponto (id integer primary key, fu
   "insert or ignore into ponto_jornada values(0,null,null,null,null),(1,'07:00','11:00','12:00','17:00'),(2,'07:00','11:00','12:00','17:00'),(3,'07:00','11:00','12:00','17:00'),(4,'07:00','11:00','12:00','17:00'),(5,'07:00','11:00','12:00','16:00'),(6,null,null,null,null)",
   "create table if not exists ponto_param (k text primary key, v text)",
   "insert or ignore into ponto_param values('tolerancia','10'),('trava','0'),('inicio',date('now','-4 hours'))",
-  "alter table funcionario add column pin_hash text", "alter table presenca add column auto int not null default 0"];
+  "alter table funcionario add column pin_hash text", "create table if not exists ponto_rosto (id integer primary key, funcionario_id int not null, descritor text not null, foto text, criado_em text default (datetime('now')))", "create index if not exists ponto_rosto_func on ponto_rosto(funcionario_id)", "alter table presenca add column auto int not null default 0"];
+// reconhecimento facial: descritor de 128 números (face-api no tablet); o servidor confere a distância com os rostos cadastrados
+const USA_PONTO = "(f.pin_hash is not null or exists (select 1 from ponto_rosto r where r.funcionario_id=f.id))";
+const LIMIAR_ROSTO = 0.5;
+const descOk = d => Array.isArray(d) && d.length === 128 && d.every(x => typeof x === 'number' && isFinite(x));
+const distRosto = (a, b) => { let s = 0; for (let i = 0; i < 128; i++) { const t = a[i] - b[i]; s += t * t; } return Math.sqrt(s); };
 const ROTULO_BATIDA = ['Entrada', 'Saída almoço', 'Volta almoço', 'Saída'];
 const rotuloBatida = i => ROTULO_BATIDA[i] || (i % 2 ? 'Saída extra' : 'Entrada extra');
 const pinHash = (id, pin) => sha256('omama-ponto:' + id + ':' + pin);
@@ -193,7 +198,7 @@ async function pontoDias(DB, de, ate, fids) {
 }
 // assiduidade sozinha: dia útil sem batida = falta; chegou tarde / saiu cedo além da tolerância = atraso. Lançamento manual sempre ganha.
 async function assidPeloPonto(DB, de, ate, fid) {
-  const pessoas = await all(DB, 'select id from funcionario where ativo=1 and pin_hash is not null' + (fid ? ' and id=' + Number(fid) : ''));
+  const pessoas = await all(DB, 'select f.id from funcionario f where f.ativo=1 and ' + USA_PONTO + (fid ? ' and f.id=' + Number(fid) : ''));
   if (!pessoas.length || de > ate) return 0;
   const P = await pontoDias(DB, de, ate, pessoas.map(x => x.id)), st = [];
   for (let d = new Date(de + 'T12:00:00Z'); dIso(d) <= ate; d.setUTCDate(d.getUTCDate() + 1)) {
@@ -326,7 +331,7 @@ const loginOk = l => /^[a-z0-9._-]{3,30}$/.test(l);
 // permissões: quais telas o usuário usa. Leitura é livre (as telas compartilham dados); gravar e ver dados de pessoas pede a tela.
 const TELAS = ['painel', 'fila', 'ops', 'ped', 'exp', 'pcp', 'estoque', 'ent', 'inv', 'defeitos', 'itens', 'func', 'assid', 'rel', 'efic', 'qual', 'sem', 'fin', 'com', 'ponto'];
 const PERM = [
-  [/^\/api\/ponto\/fora/, null, ['ponto', 'fila', 'assid', 'ops']], [/^\/api\/ponto\/(bater|quadro)/, null, ['ponto', 'fila', 'assid']], [/^\/api\/ponto/, null, ['assid']],
+  [/^\/api\/ponto\/fora/, null, ['ponto', 'fila', 'assid', 'ops']], [/^\/api\/ponto\/(bater|quadro|rostos)/, null, ['ponto', 'fila', 'assid']], [/^\/api\/ponto/, null, ['assid']],
   [/^\/api\/presenca/, null, ['assid', 'sem']], [/^\/api\/relatorio/, null, ['rel', 'sem']], [/^\/api\/eficiencia/, null, ['efic', 'rel', 'painel']], [/^\/api\/metas/, 'POST', ['efic']], [/^\/api\/semana/, null, ['sem']], [/^\/api\/painel/, null, ['painel', 'sem']], [/^\/api\/mapa/, null, ['painel', 'ops', 'fila', 'sem']],
   [/^\/api\/operacoes\/\d+\/(tempo|revisado)$/, 'POST', ['ops']], [/^\/api\/apontamentos-estranhos/, null, ['rel', 'ops', 'sem']], [/^\/api\/custos\/param/, 'POST', ['admin']], [/^\/api\/custos/, null, ['rel', 'sem', 'painel']], [/^\/api\/operacoes\//, 'POST', ['fila', 'ops']], [/^\/api\/ops/, 'POST', ['ops', 'ped', 'pcp']],
   [/^\/api\/pedidos\/[^/]+\/envio/, 'POST', ['exp']], [/^\/api\/pedido-itens\/\d+\/exp/, 'POST', ['exp']], [/^\/api\/pedido-itens\/\d+\/etapa/, 'POST', ['exp', 'com', 'ped']], [/^\/api\/pedidos/, 'POST', ['ped', 'com']], [/^\/api\/clientes/, 'POST', ['ped', 'fin']], [/^\/api\/itens\/\d+\/fiscal/, 'POST', ['itens']],
@@ -766,27 +771,38 @@ const app = {
         await fecharPonto(DB).catch(e => console.log('fecharPonto', e && e.message));
       }
       if (p === '/api/ponto/quadro') {
-        const [fs, bs, b] = await Promise.all([all(DB, 'select f.id, f.nome, f.setor_id, s.nome setor, f.pin_hash is not null tem_pin from funcionario f left join setor s on s.id=f.setor_id where f.ativo=1 order by f.nome'),
+        const [fs, bs, b] = await Promise.all([all(DB, 'select f.id, f.nome, f.setor_id, s.nome setor, f.pin_hash is not null tem_pin, (select count(*) from ponto_rosto r where r.funcionario_id=f.id) rostos from funcionario f left join setor s on s.id=f.setor_id where f.ativo=1 order by f.nome'),
           all(DB, 'select funcionario_id, hora from ponto where data=? and anulado=0 order by hora', hojeManaus()), pontoBase(DB)]);
         return json(req, { hoje: hojeManaus(), trava: b.trava, pessoas: fs.map(f => { const h = bs.filter(x => x.funcionario_id === f.id).map(x => hhmm(minManaus(x.hora)));
-          return { ...f, tem_pin: !!f.tem_pin, batidas: h, dentro: h.length % 2 === 1, proxima: rotuloBatida(h.length) }; }) });
+          return { ...f, tem_pin: !!f.tem_pin, tem_rosto: f.rostos > 0, batidas: h, dentro: h.length % 2 === 1, proxima: rotuloBatida(h.length) }; }) });
       }
       if (p === '/api/ponto/fora') { // quem não pode iniciar etapa (trava ligada): usa o ponto e não está dentro
         const b = await pontoBase(DB); if (!b.trava) return json(req, { trava: false, ids: [] });
-        const [fs, dn] = await Promise.all([all(DB, 'select id from funcionario where ativo=1 and pin_hash is not null'), pontoDentro(DB)]);
+        const [fs, dn] = await Promise.all([all(DB, 'select f.id from funcionario f where f.ativo=1 and ' + USA_PONTO), pontoDentro(DB)]);
         const den = new Set(dn.filter(x => x.n % 2 === 1).map(x => x.funcionario_id));
         return json(req, { trava: true, ids: fs.map(f => f.id).filter(id => !den.has(id)) });
       }
       if (p === '/api/ponto/bater' && req.method === 'POST') {
         const f = await one(DB, 'select * from funcionario where id=? and ativo=1', Number(body.funcionario_id));
         if (!f) return json(req, { erro: 'Pessoa não encontrada' }, 400);
-        if (!f.pin_hash) return json(req, { erro: f.nome + ' ainda não tem PIN. Peça ao administrador.' }, 400);
-        if (await pinHash(f.id, String(body.pin || '')) !== f.pin_hash) return json(req, { erro: 'PIN errado' }, 400);
+        let metodo = 'tablet', dist = null;
+        if (body.descritor !== undefined) {
+          if (!descOk(body.descritor)) return json(req, { erro: 'Rosto não lido. Tente de novo.' }, 400);
+          const rs = await all(DB, 'select descritor from ponto_rosto where funcionario_id=?', f.id);
+          if (!rs.length) return json(req, { erro: f.nome + ' não tem rosto cadastrado' }, 400);
+          dist = Math.min(...rs.map(r => distRosto(body.descritor, JSON.parse(r.descritor))));
+          if (dist > LIMIAR_ROSTO) return json(req, { erro: 'O rosto não confere com o de ' + f.nome + '. Tente de novo ou use o PIN.' }, 400);
+          if (!(typeof body.foto === 'string' && body.foto.startsWith('data:image/'))) return json(req, { erro: 'Faltou a foto' }, 400);
+          metodo = 'rosto';
+        } else {
+          if (!f.pin_hash) return json(req, { erro: f.nome + ' não tem PIN. Bata pelo rosto ou peça um PIN ao administrador.' }, 400);
+          if (await pinHash(f.id, String(body.pin || '')) !== f.pin_hash) return json(req, { erro: 'PIN errado' }, 400);
+        }
         const hoje = hojeManaus(), ant = await all(DB, 'select hora from ponto where funcionario_id=? and data=? and anulado=0 order by hora', f.id, hoje);
         if (ant.length && minDesde(ant[ant.length - 1].hora) < 2) return json(req, { erro: 'Você acabou de bater o ponto (' + hhmm(minManaus(ant[ant.length - 1].hora)) + ')' }, 400);
         const now = agora(), tipo = rotuloBatida(ant.length);
         const foto = typeof body.foto === 'string' && body.foto.startsWith('data:image/') && body.foto.length < 400000 ? body.foto : null;
-        const r = await DB.prepare("insert into ponto(funcionario_id, data, hora, origem, usuario_nome) values(?,?,?,'tablet',?)").bind(f.id, hoje, now, usuario.nome || usuario.login).run();
+        const r = await DB.prepare("insert into ponto(funcionario_id, data, hora, origem, obs, usuario_nome) values(?,?,?,?,?,?)").bind(f.id, hoje, now, metodo, dist === null ? null : 'rosto (distância ' + dist.toFixed(2) + ')', usuario.nome || usuario.login).run();
         const st = foto ? [DB.prepare('insert into ponto_foto(ponto_id, foto) values(?,?)').bind(r.meta.last_row_id, foto)] : [];
         const pausou = [];
         if (ant.length % 2 === 1) { // saiu: pausa a etapa que estava rodando
@@ -803,17 +819,33 @@ const app = {
         const atraso = ant.length === 0 && j && j.entrada && !b.fer.has(hoje) ? Math.max(0, Math.round(m - hm(j.entrada))) : 0;
         return json(req, { ok: true, nome: f.nome, tipo, hora: hhmm(m), atraso: atraso > b.tol ? atraso : 0, pausou, sem_foto: !foto });
       }
+      if (p === '/api/ponto/rostos') { // descritores pro tablet reconhecer
+        const rs = await all(DB, 'select r.funcionario_id, r.descritor from ponto_rosto r join funcionario f on f.id=r.funcionario_id where f.ativo=1');
+        return json(req, rs.map(r => ({ funcionario_id: r.funcionario_id, d: JSON.parse(r.descritor) })));
+      }
+      if (p === '/api/ponto/rosto' && req.method === 'POST') { // cadastrar (substitui os anteriores) ou apagar
+        const f = await one(DB, 'select * from funcionario where id=?', Number(body.funcionario_id)); if (!f) return json(req, { erro: 'Pessoa não encontrada' }, 400);
+        if (body.apagar) { await DB.prepare('delete from ponto_rosto where funcionario_id=?').bind(f.id).run(); return json(req, { ok: true }); }
+        const ds = Array.isArray(body.descritores) ? body.descritores.filter(descOk) : [];
+        if (ds.length < 3) return json(req, { erro: 'Faltaram fotos do rosto (precisa de pelo menos 3)' }, 400);
+        const outros = await all(DB, 'select r.funcionario_id, r.descritor, f.nome from ponto_rosto r join funcionario f on f.id=r.funcionario_id where r.funcionario_id<>? and f.ativo=1', f.id);
+        for (const o of outros) { const od = JSON.parse(o.descritor); if (ds.some(d => distRosto(d, od) < 0.42)) return json(req, { erro: 'Esse rosto ficou parecido demais com o de ' + o.nome + '. Cadastre de novo com boa luz, de frente.' }, 400); }
+        const foto = typeof body.foto === 'string' && body.foto.startsWith('data:image/') && body.foto.length < 400000 ? body.foto : null;
+        await DB.batch([DB.prepare('delete from ponto_rosto where funcionario_id=?').bind(f.id),
+          ...ds.slice(0, 10).map((d, i) => DB.prepare('insert into ponto_rosto(funcionario_id, descritor, foto) values(?,?,?)').bind(f.id, JSON.stringify(d.map(x => Math.round(x * 1e5) / 1e5)), i === 0 ? foto : null))]);
+        return json(req, { ok: true, n: Math.min(10, ds.length) });
+      }
       if (p === '/api/ponto/dia') {
         const d = q('data') || hojeManaus();
-        const fs = await all(DB, 'select f.id, f.nome, s.nome setor, f.pin_hash is not null tem_pin from funcionario f left join setor s on s.id=f.setor_id where f.ativo=1 order by s.id, f.nome');
+        const fs = await all(DB, 'select f.id, f.nome, s.nome setor, f.pin_hash is not null tem_pin, (select count(*) from ponto_rosto r where r.funcionario_id=f.id) rostos from funcionario f left join setor s on s.id=f.setor_id where f.ativo=1 order by s.id, f.nome');
         const P = await pontoDias(DB, d, d, null);
-        return json(req, { data: d, tolerancia: P.base.tol, jornada: P.base.jor[dowDe(d)], pessoas: fs.map(f => ({ id: f.id, nome: f.nome, setor: f.setor, tem_pin: !!f.tem_pin, ...P.dia(f.id, d) })) });
+        return json(req, { data: d, tolerancia: P.base.tol, jornada: P.base.jor[dowDe(d)], pessoas: fs.map(f => ({ id: f.id, nome: f.nome, setor: f.setor, tem_pin: !!f.tem_pin || f.rostos > 0, ...P.dia(f.id, d) })) });
       }
       if (p === '/api/ponto/espelho') {
         const mes = /^\d{4}-\d{2}$/.test(q('mes') || '') ? q('mes') : hojeManaus().slice(0, 7);
         const de = mes + '-01', fim = dIso(new Date(Date.UTC(+mes.slice(0, 4), +mes.slice(5, 7), 0)));
         const fid = Number(q('funcionario_id')) || null;
-        const fs = await all(DB, `select f.id, f.nome, s.nome setor from funcionario f left join setor s on s.id=f.setor_id where ${fid ? 'f.id=' + fid : 'f.ativo=1 and f.pin_hash is not null'} order by s.id, f.nome`);
+        const fs = await all(DB, `select f.id, f.nome, s.nome setor from funcionario f left join setor s on s.id=f.setor_id where ${fid ? 'f.id=' + fid : 'f.ativo=1 and ' + USA_PONTO} order by s.id, f.nome`);
         if (!fs.length) return json(req, { mes, pessoas: [] });
         const b0 = await pontoBase(DB), ini = b0.inicio < de ? b0.inicio : de;
         const P = await pontoDias(DB, ini, fim, fs.map(f => f.id));
@@ -864,8 +896,8 @@ const app = {
         return json(req, { ok: true });
       }
       if (p === '/api/ponto/config' && req.method === 'GET') {
-        const [b, fs] = await Promise.all([pontoBase(DB), all(DB, 'select f.id, f.nome, s.nome setor, f.pin_hash is not null tem_pin from funcionario f left join setor s on s.id=f.setor_id where f.ativo=1 order by s.id, f.nome')]);
-        return json(req, { jornada: [0, 1, 2, 3, 4, 5, 6].map(d => b.jor[d] || { dia: d }), tolerancia: b.tol, trava: b.trava, inicio: b.inicio, pessoas: fs.map(f => ({ ...f, tem_pin: !!f.tem_pin })) });
+        const [b, fs] = await Promise.all([pontoBase(DB), all(DB, 'select f.id, f.nome, s.nome setor, f.pin_hash is not null tem_pin, (select count(*) from ponto_rosto r where r.funcionario_id=f.id) rostos from funcionario f left join setor s on s.id=f.setor_id where f.ativo=1 order by s.id, f.nome')]);
+        return json(req, { jornada: [0, 1, 2, 3, 4, 5, 6].map(d => b.jor[d] || { dia: d }), tolerancia: b.tol, trava: b.trava, inicio: b.inicio, pessoas: fs.map(f => ({ ...f, tem_pin: !!f.tem_pin, tem_rosto: f.rostos > 0 })) });
       }
       if (p === '/api/ponto/config' && req.method === 'POST') {
         const ok = s => !s || /^\d{2}:\d{2}$/.test(s), st = [];
@@ -1194,8 +1226,8 @@ const app = {
           const fid = func ? func.id : oo.funcionario_id;
           const ocup = fid ? await one(DB, `select op.codigo, t.nome, f.nome func from op_operacao x join op on op.id=x.op_id join operacao_tipo t on t.id=x.operacao_tipo_id
             join funcionario f on f.id=x.funcionario_id where x.funcionario_id=? and x.status='produzindo' and x.id<>? limit 1`, fid, oo.id) : null;
-          if (fid) { const pt = await pontoBase(DB).catch(() => null), fu = pt && pt.trava ? await one(DB, 'select nome, pin_hash from funcionario where id=?', fid) : null;
-            if (fu && fu.pin_hash) { const n = await one(DB, 'select count(*) n from ponto where funcionario_id=? and data=? and anulado=0', fid, hojeManaus());
+          if (fid) { const pt = await pontoBase(DB).catch(() => null), fu = pt && pt.trava ? await one(DB, 'select f.nome, ' + USA_PONTO + ' usa from funcionario f where f.id=?', fid) : null;
+            if (fu && fu.usa) { const n = await one(DB, 'select count(*) n from ponto where funcionario_id=? and data=? and anulado=0', fid, hojeManaus());
               if (!(n.n % 2)) return json(req, { erro: `${fu.nome} não está com o ponto batido (não bateu a entrada ou está no almoço). Bata o ponto antes de iniciar.` }, 400); } }
           if (ocup) return json(req, { erro: `${ocup.func} já está fazendo ${ocup.nome} da OP ${ocup.codigo}. Pause ou finalize essa antes de iniciar outra.` }, 400);
           upd = DB.prepare("update op_operacao set status='produzindo', funcionario_id=coalesce(?,funcionario_id), inicio=coalesce(inicio,?), inicio_atual=? where id=?")
