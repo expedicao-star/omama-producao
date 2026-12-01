@@ -948,16 +948,16 @@ const app = {
         if (p === '/api/ponto/voz') {
           const f = await one(DB, 'select nome from funcionario where id=?', Number(q('f')) || 0), s = q('s');
           if (!f || !VOZ_FRASE[s]) return json(req, { erro: 'Frase inválida' }, 400);
-          try { const a1 = await gerar(VOZ_FRASE[s] + ','), a2 = a1 && await gerar(primeiro(f.nome) + '.', 'Bom dia,');
-            return a1 && a2 ? json(req, { partes: [a1, a2] }) : json(req, { erro: 'Sem chave do ElevenLabs' }, 404); }
+          try { const a = await gerar(VOZ_FRASE[s] + ', ' + primeiro(f.nome) + '.'); // frase inteira, soa natural (pedido 01/12)
+            return a ? json(req, { partes: [a] }) : json(req, { erro: 'Sem chave do ElevenLabs' }, 404); }
           catch (e) { return json(req, { erro: e.message }, 502); }
         }
         // gerar de uma vez (Configurar): 6 saudações + o primeiro nome de cada um, de 8 em 8 por causa do limite de chamadas do Cloudflare
         if (!env.ELEVENLABS_API_KEY) return json(req, { erro: 'Falta a chave ELEVENLABS_API_KEY no Cloudflare' }, 400);
         const nomes = [...new Set((await all(DB, 'select nome from funcionario where ativo=1')).map(f => primeiro(f.nome)).filter(Boolean))];
-        const todos = [...Object.values(VOZ_FRASE).map(x => x + ','), ...nomes.map(n => n + '.')];
+        const todos = nomes.flatMap(n => Object.values(VOZ_FRASE).map(x => x + ', ' + n + '.'));
         const tem = new Set((await all(DB, 'select chave from ponto_voz')).map(r => r.chave)), faltam = todos.filter(x => !tem.has(vozId + '|' + VOZ_MODELO + '|' + VOZ_TOM + '|' + x));
-        try { for (const t of faltam.slice(0, 8)) await gerar(t, /\.$/.test(t) ? 'Bom dia,' : null); } catch (e) { return json(req, { erro: e.message }, 502); }
+        try { for (const t of faltam.slice(0, 8)) await gerar(t); } catch (e) { return json(req, { erro: e.message }, 502); }
         return json(req, { total: todos.length, faltam: Math.max(0, faltam.length - 8) });
       }
       if (p === '/api/ponto/fotos') { // conferir as fotos das batidas do mês (as imagens vêm uma a uma por /foto/:id)
