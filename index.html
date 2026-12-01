@@ -2079,12 +2079,14 @@ const ptMin=m=>{ const s=m<0?'-':m>0?'+':''; m=Math.abs(Math.round(m||0)); retur
 const ptHoras=m=>{ m=Math.round(m||0); return Math.floor(m/60)+'h'+String(m%60).padStart(2,'0'); };
 async function tPonto(){
   clearInterval(PT_REL); clearInterval(PT_Q); clearTimeout(PT_LOOP); ptPararCam();
-  app.innerHTML=`<div class="ptopo"><div><div id="pclk" class="pclk"></div><div id="pdt" class="mut" style="font-size:16px"></div></div><div class="row" style="gap:14px;align-items:flex-end">${(document.querySelector('header .omama-r')||{outerHTML:''}).outerHTML.replace('class="omama-r"','class="omama-p"')}<button class="btn sec sm noprint" id="pfs">⛶ Tela cheia</button></div></div>
+  app.innerHTML=`<div class="ptopo"><div><div id="pclk" class="pclk"></div><div id="pdt" class="mut" style="font-size:16px"></div></div><div class="row" style="gap:14px;align-items:flex-end">${(document.querySelector('header .omama-r')||{outerHTML:''}).outerHTML.replace('class="omama-r"','class="omama-p"')}<button class="btn sec sm noprint" id="pvz" title="Voz ao bater o ponto"></button><button class="btn sec sm noprint" id="pfs">⛶ Tela cheia</button></div></div>
     <div class="pface"><div class="pcam pcamg"><video id="pfv" autoplay playsinline muted></video><div id="pfm" class="pfmsg">Ligando a câmera…</div></div></div>
     ${EU&&EU.admin?'<p class="mut" style="font-size:15px;margin-top:14px">Não reconheceu? Toque no seu nome e use o PIN.</p><div id="pgr" class="pgrid vazio">Carregando…</div>':'<div class="row" style="justify-content:center;margin-top:14px"><button class="btn sec" id="ppin" style="font-size:18px;padding:12px 22px">Não reconheceu? Bater com PIN</button></div>'}`;
   const vivo=()=>S.tab==='ponto'&&$('#pclk');
   const rel=()=>{ if(!vivo()){ clearInterval(PT_REL); clearInterval(PT_Q); clearTimeout(PT_LOOP); ptPararCam(); return; } const d=new Date(); $('#pclk').textContent=d.toLocaleTimeString('pt-BR'); $('#pdt').textContent=d.toLocaleDateString('pt-BR',{weekday:'long',day:'2-digit',month:'long'}); };
   rel(); PT_REL=setInterval(rel,1000);
+  const vz=()=>$('#pvz').textContent=ptVozOn()?'🔊 Voz':'🔇 Voz'; vz();
+  $('#pvz').onclick=()=>{ try{ localStorage.setItem('ptVoz',ptVozOn()?'0':'1'); }catch(e){} vz(); if(ptVozOn()) ptFalar('Voz ligada'); };
   $('#pfs').onclick=()=>{ if(document.fullscreenElement){ document.exitFullscreen(); return; } document.body.classList.add('tv'); (document.documentElement.requestFullscreen||(()=>Promise.resolve())).call(document.documentElement).catch(()=>{}); };
   document.onfullscreenchange=()=>{ if(!document.fullscreenElement&&S.tab==='ponto') document.body.classList.remove('tv'); };
   let Q={pessoas:[]}, ROST=[], pausa=false;
@@ -2131,8 +2133,19 @@ function ptBloqueado(p, dados, depois){
     <p class="mut" style="font-size:16px">Para sair antes, fale com o administrador para liberar a saída antecipada.</p></div>`);
   $('#mbg').onclick=null; setTimeout(()=>{ if($('.pok')) modal(''); depois(); },5000);
 }
+// voz ao bater o ponto (voz do próprio tablet, em português); liga/desliga no botão 🔊 do relógio
+const ptVozOn=()=>{ try{ return localStorage.getItem('ptVoz')!=='0'; }catch(e){ return true; } };
+function ptFalar(txt){ try{ if(!ptVozOn()||!window.speechSynthesis) return; speechSynthesis.cancel();
+  const u=new SpeechSynthesisUtterance(txt); u.lang='pt-BR'; u.rate=1; const vs=speechSynthesis.getVoices(); const v=vs.find(x=>/^pt[-_]BR/i.test(x.lang))||vs.find(x=>/^pt/i.test(x.lang)); if(v) u.voice=v; speechSynthesis.speak(u); }catch(e){} }
+function ptSaudacao(tipo, nome){ const n=String(nome||'').trim().split(/\s+/)[0]||'', h=new Date().getHours(), t=String(tipo||'');
+  if(/^Saída almoço/.test(t)) return 'Bom almoço, '+n;
+  if(/^Volta almoço/.test(t)) return 'Bom trabalho, '+n;
+  if(/^Saída/.test(t)) return 'Bom descanso, '+n;
+  return (h<12?'Bom dia, ':h<18?'Boa tarde, ':'Boa noite, ')+n; }
+try{ window.speechSynthesis&&speechSynthesis.getVoices(); }catch(e){}
 // tela de sucesso da batida
 function ptSucesso(r, depois, ms=2000){
+  ptFalar(ptSaudacao(r.tipo, r.nome));
   modal(`<div class="pok"><div class="pokv">✓</div><div style="font-size:30px;font-weight:800">${esc(r.tipo)} ${esc(r.hora)}</div><div style="font-size:22px">${esc(r.nome)}</div>
     ${r.antecipada?'<p class="midc" style="font-size:18px;font-weight:700">Saída antecipada (código usado)</p>':''}${r.atraso?`<p class="midc" style="font-size:18px;font-weight:700">Atraso de ${r.atraso} min</p>`:''}${r.pausou.length?`<p class="mut" style="font-size:16px">Pausado: ${r.pausou.map(esc).join(', ')}</p>`:''}</div>`);
   setTimeout(()=>{ if($('.pok')) modal(''); depois(); },ms);
