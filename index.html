@@ -2017,25 +2017,22 @@ async function faceVivo(video){
   const l=P[36].x, rr=P[45].x, giro=1-(P[30].x-l)/(rr-l); // como a pessoa se vê na tela (espelhado): <0,5 = virou pra esquerda
   const b=r.detection.box; return { ear, giro, tam:b.width/video.videoWidth, caixa:{x:b.x,y:b.y,w:b.width,h:b.height} };
 }
-async function ptVivo(p, video, msg, ROST){
+async function ptVivo(p, video, msg, ROST, descRec){
   // rápido: fica olhando a piscada natural (a gente pisca a cada 2–4 s). Só pede "pisque" se não piscar sozinho em 2 s. Foto parada não pisca.
-  const ini=Date.now(), limite=9000; let base=0, fechou=false, semRosto=0, abertos=[];
+  // o rosto já foi reconhecido antes (descRec); aqui só confere que é gente de verdade e que o rosto não saiu do quadro
+  const ini=Date.now(), limite=12000; let semRosto=0, fechou=false, abertos=[], foto=fotoDe(video);
   const vivo=()=>S.tab==='ponto'&&$('#pfv');
   while(vivo()&&Date.now()-ini<limite){
     let r=null; try{ r=await faceVivo(video); }catch(e){}
     faceCaixa(video,r,p.nome);
-    if(!r||r.tam<0.15){ if(++semRosto>10){ msg('Perdi o rosto. Tente de novo.','bad'); return null; } continue; } semRosto=0;
+    if(!r||r.tam<0.12){ if(++semRosto>15){ msg('Perdi o rosto. Tente de novo.','bad'); return null; } continue; } semRosto=0;
     msg(Date.now()-ini<2000?`${p.nome}…`:`${p.nome}, pisque os olhos 👁`,Date.now()-ini<2000?'':'midc');
-    if(!fechou){ if(r.ear>0.2){ abertos.push(r.ear); if(abertos.length>8) abertos.shift(); base=Math.max(...abertos); }
-      if(abertos.length>=3&&r.ear<base*0.75) fechou=true; }
-    else if(r.ear>base*0.85){
-      let f=null; try{ f=await faceLer(video); }catch(e){}
-      if(f&&f.tam>=0.15){ const meus=ROST.filter(x=>x.funcionario_id===p.id); const dm=Math.min(...meus.map(x=>faceDist(f.descritor,x.d)));
-        if(dm<=0.45) return { descritor:f.descritor, foto:fotoDe(video) };
-        msg('O rosto mudou no meio. Tente de novo.','bad'); return null; }
-      fechou=false; }
+    abertos.push(r.ear); if(abertos.length>10) abertos.shift();
+    const base=Math.max(...abertos);
+    if(!fechou){ if(abertos.length>=3&&r.ear<base*0.8) fechou=true; else foto=fotoDe(video)||foto; }
+    else if(r.ear>base*0.9||r.ear>(Math.min(...abertos)+base)/2*1.1) return { descritor:descRec, foto };
   }
-  if(vivo()) msg('Não deu para confirmar. Tente de novo (sem foto ou vídeo).','bad');
+  if(vivo()) msg('Não vi a piscada. Tente de novo, de frente e com luz no rosto.','bad');
   return null;
 }
 // quadrado verde que segue o rosto (o vídeo aparece espelhado e cortado para preencher o quadro)
@@ -2091,7 +2088,7 @@ async function tPonto(){
       else if(recente[best.id]&&Date.now()-recente[best.id]<60000){ msg('Ponto já batido agora há pouco ✓','ok'); }
       else { seguidos=cand===best.id?seguidos+1:1; cand=best.id; msg('Reconhecendo…');
         if(seguidos>=2){ const p=Q.pessoas.find(x=>x.id===best.id); cand=null; seguidos=0;
-          if(p){ pausa=true; const v=await ptVivo(p,$('#pfv'),msg,ROST); faceCaixa($('#pfv'),null);
+          if(p){ pausa=true; const v=await ptVivo(p,$('#pfv'),msg,ROST,r.descritor); faceCaixa($('#pfv'),null);
             if(!v){ setTimeout(()=>{ pausa=false; },2500); }
             else await ptConfirmaRosto(p,v.descritor,$('#pfv'),ok=>{ if(ok) recente[p.id]=Date.now(); pausa=false; carregar(); },v.foto); } } } }
     PT_LOOP=setTimeout(passo,120); };
