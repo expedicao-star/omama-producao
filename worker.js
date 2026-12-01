@@ -932,12 +932,13 @@ const app = {
       }
       if (p === '/api/ponto/voz' || p === '/api/ponto/voz/gerar') { // voz do ElevenLabs ao bater: "Bom dia" + "Gizele" em dois áudios (gasta pouco crédito); cada pedaço é gerado uma vez e fica guardado
         const vozId = ((await one(DB, "select v from ponto_param where k='voz_id'")) || {}).v || VOZ_PADRAO;
-        const gerar = async txt => { const chave = vozId + '|' + txt;
+        const gerar = async (txt, antes) => { const chave = vozId + '|' + txt;
           const c = await one(DB, 'select audio from ponto_voz where chave=?', chave); if (c) return c.audio;
           if (!env.ELEVENLABS_API_KEY) return null;
           const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(vozId)}?output_format=mp3_44100_64`, { method: 'POST',
             headers: { 'xi-api-key': env.ELEVENLABS_API_KEY, 'Content-Type': 'application/json', Accept: 'audio/mpeg' },
-            body: JSON.stringify({ text: txt, model_id: 'eleven_multilingual_v2', language_code: 'pt' }) });
+            body: JSON.stringify({ text: txt, model_id: 'eleven_multilingual_v2', language_code: 'pt', ...(antes ? { previous_text: antes } : {}),
+              voice_settings: { stability: 0.8, similarity_boost: 0.75, style: 0, use_speaker_boost: true } }) }); // tom calmo e profissional (pedido 01/12: nada de gritar o nome)
           if (!r.ok) throw new Error('ElevenLabs: ' + r.status + ' ' + (await r.text()).slice(0, 200));
           const u8 = new Uint8Array(await r.arrayBuffer()); let bin = ''; for (let i = 0; i < u8.length; i += 0x8000) bin += String.fromCharCode(...u8.subarray(i, i + 0x8000));
           const audio = 'data:audio/mpeg;base64,' + btoa(bin);
@@ -946,16 +947,16 @@ const app = {
         if (p === '/api/ponto/voz') {
           const f = await one(DB, 'select nome from funcionario where id=?', Number(q('f')) || 0), s = q('s');
           if (!f || !VOZ_FRASE[s]) return json(req, { erro: 'Frase inválida' }, 400);
-          try { const a1 = await gerar(VOZ_FRASE[s] + ','), a2 = a1 && await gerar(primeiro(f.nome) + '!');
+          try { const a1 = await gerar(VOZ_FRASE[s] + ','), a2 = a1 && await gerar(primeiro(f.nome) + '.', 'Bom dia,');
             return a1 && a2 ? json(req, { partes: [a1, a2] }) : json(req, { erro: 'Sem chave do ElevenLabs' }, 404); }
           catch (e) { return json(req, { erro: e.message }, 502); }
         }
         // gerar de uma vez (Configurar): 6 saudações + o primeiro nome de cada um, de 8 em 8 por causa do limite de chamadas do Cloudflare
         if (!env.ELEVENLABS_API_KEY) return json(req, { erro: 'Falta a chave ELEVENLABS_API_KEY no Cloudflare' }, 400);
         const nomes = [...new Set((await all(DB, 'select nome from funcionario where ativo=1')).map(f => primeiro(f.nome)).filter(Boolean))];
-        const todos = [...Object.values(VOZ_FRASE).map(x => x + ','), ...nomes.map(n => n + '!')];
+        const todos = [...Object.values(VOZ_FRASE).map(x => x + ','), ...nomes.map(n => n + '.')];
         const tem = new Set((await all(DB, 'select chave from ponto_voz')).map(r => r.chave)), faltam = todos.filter(x => !tem.has(vozId + '|' + x));
-        try { for (const t of faltam.slice(0, 8)) await gerar(t); } catch (e) { return json(req, { erro: e.message }, 502); }
+        try { for (const t of faltam.slice(0, 8)) await gerar(t, /\.$/.test(t) ? 'Bom dia,' : null); } catch (e) { return json(req, { erro: e.message }, 502); }
         return json(req, { total: todos.length, faltam: Math.max(0, faltam.length - 8) });
       }
       if (p === '/api/ponto/fotos') { // conferir as fotos das batidas do mês (as imagens vêm uma a uma por /foto/:id)
