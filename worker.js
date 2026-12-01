@@ -146,7 +146,9 @@ const PONTO_DDL = ["create table if not exists ponto (id integer primary key, fu
   "create table if not exists ponto_param (k text primary key, v text)",
   "insert or ignore into ponto_param values('tolerancia','10'),('trava','0'),('inicio',date('now','-4 hours'))",
   "alter table funcionario add column pin_hash text", "create table if not exists ponto_rosto (id integer primary key, funcionario_id int not null, descritor text not null, foto text, criado_em text default (datetime('now')))", "create index if not exists ponto_rosto_func on ponto_rosto(funcionario_id)", "alter table presenca add column auto int not null default 0", "alter table funcionario add column ponto_livre int not null default 0",
-  "insert into funcionario(nome, setor_id, ativo, ponto_livre) select 'Emanuel', null, 1, 1 where not exists (select 1 from migracao where nome='ponto_emanuel') and not exists (select 1 from funcionario where nome like 'Emanuel%')", "insert or ignore into migracao values('ponto_emanuel')"];
+  "insert into funcionario(nome, setor_id, ativo, ponto_livre) select 'Emanuel', null, 1, 1 where not exists (select 1 from migracao where nome='ponto_emanuel') and not exists (select 1 from funcionario where nome like 'Emanuel%')", "insert or ignore into migracao values('ponto_emanuel')",
+  "create table if not exists ponto_codigo (id integer primary key, funcionario_id int not null, data text not null, codigo_hash text not null, motivo text, criado_por text, criado_em text default (datetime('now')), usado_em text, ponto_id int)",
+  "update ponto_param set v='1' where k='trava' and not exists (select 1 from migracao where nome='ponto_trava1')", "insert or ignore into migracao values('ponto_trava1')"];
 // reconhecimento facial: descritor de 128 números (face-api no tablet); o servidor confere a distância com os rostos cadastrados
 const USA_PONTO = "(f.pin_hash is not null or exists (select 1 from ponto_rosto r where r.funcionario_id=f.id))";
 const LIMIAR_ROSTO = 0.5;
@@ -156,6 +158,7 @@ const ROTULO_BATIDA = ['Entrada', 'Saída almoço', 'Volta almoço', 'Saída'];
 // ponto livre (ex.: administrativo): só entrada e saída, conta as horas, sem jornada, falta ou atraso
 const rotuloBatida = (i, livre) => livre ? (i % 2 ? 'Saída' : 'Entrada') : ROTULO_BATIDA[i] || (i % 2 ? 'Saída extra' : 'Entrada extra');
 const pinHash = (id, pin) => sha256('omama-ponto:' + id + ':' + pin);
+const codHash = (id, data, cod) => sha256('omama-saida:' + id + ':' + data + ':' + cod);
 const hm = s => { if (!s) return null; const [h, m] = String(s).split(':').map(Number); return h * 60 + (m || 0); };
 const minManaus = hora => { const x = new Date(Date.parse(hora.replace(' ', 'T') + 'Z') - 4 * 3600e3); return x.getUTCHours() * 60 + x.getUTCMinutes() + x.getUTCSeconds() / 60; };
 const hhmm = min => { const m = Math.round(min); return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); };
@@ -804,9 +807,22 @@ const app = {
         const hoje = hojeManaus(), ant = await all(DB, 'select hora from ponto where funcionario_id=? and data=? and anulado=0 order by hora', f.id, hoje);
         if (ant.length && minDesde(ant[ant.length - 1].hora) < 2) return json(req, { erro: 'Você acabou de bater o ponto (' + hhmm(minManaus(ant[ant.length - 1].hora)) + ')' }, 400);
         const now = agora(), tipo = rotuloBatida(ant.length, f.ponto_livre);
+        // horário: saída do almoço só a partir da hora do almoço; saída só a partir da hora de saída. Antes disso, só com código de saída antecipada (uso único, gerado pelo administrador)
+        let antecipada = null;
+        { const b0 = await pontoBase(DB), j0 = b0.jor[dowDe(hoje)], agoraMin = minManaus(now);
+          const lim = f.ponto_livre || !j0 || !j0.entrada || b0.fer.has(hoje) ? null : ant.length === 1 ? (j0.saida_almoco || j0.saida) : ant.length === 3 ? j0.saida : null;
+          if (lim && agoraMin < hm(lim)) {
+            const cod = String(body.codigo || '').trim();
+            if (!cod) return json(req, { erro: `${tipo} só a partir das ${lim}. Para sair antes, peça o código de saída antecipada ao administrador.`, precisa_codigo: true, tipo, a_partir: lim }, 400);
+            const c = await one(DB, 'select * from ponto_codigo where funcionario_id=? and data=? and codigo_hash=? and usado_em is null', f.id, hoje, await codHash(f.id, hoje, cod));
+            if (!c) return json(req, { erro: 'Código errado, já usado ou não é de hoje', precisa_codigo: true, tipo, a_partir: lim }, 400);
+            antecipada = c;
+          } }
         const foto = typeof body.foto === 'string' && body.foto.startsWith('data:image/') && body.foto.length < 400000 ? body.foto : null;
-        const r = await DB.prepare("insert into ponto(funcionario_id, data, hora, origem, obs, usuario_nome) values(?,?,?,?,?,?)").bind(f.id, hoje, now, metodo, dist === null ? null : 'rosto (distância ' + dist.toFixed(2) + ')', usuario.nome || usuario.login).run();
+        const obsB = [dist === null ? null : 'rosto (distância ' + dist.toFixed(2) + ')', antecipada ? 'saída antecipada autorizada por ' + (antecipada.criado_por || '?') + (antecipada.motivo ? ': ' + antecipada.motivo : '') : null].filter(Boolean).join(' · ') || null;
+        const r = await DB.prepare("insert into ponto(funcionario_id, data, hora, origem, obs, usuario_nome) values(?,?,?,?,?,?)").bind(f.id, hoje, now, metodo, obsB, usuario.nome || usuario.login).run();
         const st = foto ? [DB.prepare('insert into ponto_foto(ponto_id, foto) values(?,?)').bind(r.meta.last_row_id, foto)] : [];
+        if (antecipada) st.push(DB.prepare('update ponto_codigo set usado_em=?, ponto_id=? where id=?').bind(now, r.meta.last_row_id, antecipada.id));
         const pausou = [];
         if (ant.length % 2 === 1) { // saiu: pausa a etapa que estava rodando
           const motivo = tipo === 'Saída almoço' && !f.ponto_livre ? 'Almoço / intervalo' : 'Fim do expediente';
@@ -820,7 +836,17 @@ const app = {
         if (st.length) await DB.batch(st);
         const b = await pontoBase(DB), j = b.jor[dowDe(hoje)], m = minManaus(now);
         const atraso = ant.length === 0 && !f.ponto_livre && j && j.entrada && !b.fer.has(hoje) ? Math.max(0, Math.round(m - hm(j.entrada))) : 0;
-        return json(req, { ok: true, nome: f.nome, tipo, hora: hhmm(m), atraso: atraso > b.tol ? atraso : 0, pausou, sem_foto: !foto });
+        return json(req, { ok: true, nome: f.nome, tipo, hora: hhmm(m), atraso: atraso > b.tol ? atraso : 0, pausou, sem_foto: !foto, antecipada: !!antecipada });
+      }
+      if (p === '/api/ponto/codigo' && req.method === 'POST') { // código de saída antecipada: 6 números, só hoje, uso único
+        const f = await one(DB, 'select * from funcionario where id=?', Number(body.funcionario_id)); if (!f) return json(req, { erro: 'Pessoa não encontrada' }, 400);
+        if (!String(body.motivo || '').trim()) return json(req, { erro: 'Escreva o motivo da saída antecipada' }, 400);
+        const hoje = hojeManaus(), n = new Uint32Array(1); crypto.getRandomValues(n); const cod = String(100000 + n[0] % 900000);
+        await DB.prepare('insert into ponto_codigo(funcionario_id, data, codigo_hash, motivo, criado_por) values(?,?,?,?,?)').bind(f.id, hoje, await codHash(f.id, hoje, cod), String(body.motivo).trim(), usuario.nome || usuario.login).run();
+        return json(req, { ok: true, codigo: cod, nome: f.nome, data: hoje });
+      }
+      if (p === '/api/ponto/codigos') {
+        return json(req, await all(DB, `select c.id, c.funcionario_id, f.nome, c.motivo, c.criado_por, c.criado_em, c.usado_em from ponto_codigo c join funcionario f on f.id=c.funcionario_id where c.data=? order by c.id desc`, q('data') || hojeManaus()));
       }
       if (p === '/api/ponto/rostos') { // descritores pro tablet reconhecer
         const rs = await all(DB, 'select r.funcionario_id, r.descritor from ponto_rosto r join funcionario f on f.id=r.funcionario_id where f.ativo=1');
