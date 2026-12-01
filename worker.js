@@ -1328,6 +1328,8 @@ const app = {
         if (!pd) {
           const base = await one(DB, `select max(cast(numero as integer)) n from pedido where numero glob '[0-9]*'`), hv = await one(DB, 'select max(codigo) n from hist_venda').catch(() => ({ n: 0 }));
           numero = String(Math.max(base?.n || 0, hv?.n || 0) + 1);
+          if (b.numero_novo) { numero = String(b.numero_novo).trim(); if (!/^\d+$/.test(numero)) return json(req, { erro: 'Número do pedido inválido' }, 400);
+            if (await one(DB, 'select id from pedido where numero=?', numero)) return json(req, { erro: 'Já existe o pedido ' + numero }, 400); }
           const ks = Object.keys(cab);
           await DB.prepare(`insert into pedido(numero, status, lancado, posicao, ${ks.join(', ')}) values(?, 'Em produção', 1, (select coalesce(max(posicao),0)+1 from pedido), ${ks.map(() => '?').join(', ')})`).bind(numero, ...ks.map(k => cab[k])).run();
           pd = await one(DB, 'select * from pedido where numero=?', numero);
