@@ -189,7 +189,7 @@ const ROTULO_BATIDA = ['Entrada', 'Saída almoço', 'Volta almoço', 'Saída'];
 const rotuloBatida = (i, livre) => livre ? (i % 2 ? 'Saída' : 'Entrada') : ROTULO_BATIDA[i] || (i % 2 ? 'Saída extra' : 'Entrada extra');
 // voz do ElevenLabs (chave no Cloudflare: secret ELEVENLABS_API_KEY; a voz se troca em Ponto → Configurar)
 const VOZ_PADRAO = 'EXAVITQu4vr4xnSDxMaL'; // Sarah (feminina, pronta do ElevenLabs)
-const VOZ_MODELO = 'eleven_v3', VOZ_TOM = '[friendly]'; // trocar o tom = gera tudo de novo (a chave do áudio guardado inclui modelo e tom)
+const VOZ_MODELO = 'eleven_multilingual_v2', VOZ_TOM = ''; // v3 com etiqueta em inglês puxou sotaque gringo (01/12); multilingual_v2 em português // trocar o tom = gera tudo de novo (a chave do áudio guardado inclui modelo e tom)
 const VOZ_FRASE = { dia: 'Bom dia', tarde: 'Boa tarde', noite: 'Boa noite', almoco: 'Bom almoço', trabalho: 'Bom trabalho', descanso: 'Bom descanso' };
 const pinHash = (id, pin) => sha256('omama-ponto:' + id + ':' + pin);
 const codHash = (id, data, cod) => sha256('omama-saida:' + id + ':' + data + ':' + cod);
@@ -938,7 +938,8 @@ const app = {
           if (!env.ELEVENLABS_API_KEY) return null;
           const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(vozId)}?output_format=mp3_44100_64`, { method: 'POST',
             headers: { 'xi-api-key': env.ELEVENLABS_API_KEY, 'Content-Type': 'application/json', Accept: 'audio/mpeg' },
-            body: JSON.stringify({ text: VOZ_TOM + ' ' + txt, model_id: VOZ_MODELO, voice_settings: { stability: 0.5 } }) }); // v3 entende a etiqueta de tom ([warmly]); tom calmo e simpático, sem gritar o nome (pedido 01/12)
+            body: JSON.stringify({ text: (VOZ_TOM ? VOZ_TOM + ' ' : '') + txt, model_id: VOZ_MODELO, ...(VOZ_MODELO === 'eleven_v3' ? {} : { language_code: 'pt', ...(antes ? { previous_text: antes } : {}) }),
+              voice_settings: VOZ_MODELO === 'eleven_v3' ? { stability: 0.5 } : { stability: 0.5, similarity_boost: 0.75, style: 0.2, use_speaker_boost: true } }) }); // amigável, natural e sem gritar o nome (pedido 01/12)
           if (!r.ok) throw new Error('ElevenLabs: ' + r.status + ' ' + (await r.text()).slice(0, 200));
           const u8 = new Uint8Array(await r.arrayBuffer()); let bin = ''; for (let i = 0; i < u8.length; i += 0x8000) bin += String.fromCharCode(...u8.subarray(i, i + 0x8000));
           const audio = 'data:audio/mpeg;base64,' + btoa(bin);
