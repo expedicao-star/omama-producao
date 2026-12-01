@@ -107,6 +107,7 @@ th{color:var(--mut);font-weight:600;font-size:11px;text-transform:uppercase;lett
 .ptab{width:100%;margin-top:10px;font-size:13px}.ptab td,.ptab th{padding:3px 6px}.pass{justify-content:space-around;margin-top:46px;display:none}.pass div{border-top:1px solid #000;width:240px;text-align:center;padding-top:4px;font-size:12px}
 .pface{margin-top:10px}.pcamg{max-height:none;max-width:560px;margin:0 auto}.pfmsg{position:absolute;left:0;right:0;bottom:0;background:#241d33cc;color:#fff;font-size:20px;font-weight:700;padding:12px;text-align:center}.pfmsg.bad{background:#d2453bdd}.pfmsg.midc{background:#d49a1fdd}.pfmsg.ok{background:#2f9e5bdd}
 .pbox{position:absolute;border:4px solid #2fd16b;border-radius:14px;box-shadow:0 0 0 2px #0004,0 0 18px #2fd16b88;opacity:0;pointer-events:none;transition:left .15s linear,top .15s linear,width .15s linear,height .15s linear,opacity .2s}.pbox span{position:absolute;left:-4px;top:-34px;background:#2fd16b;color:#06210f;font-weight:800;font-size:18px;padding:3px 10px;border-radius:8px;white-space:nowrap}
+.fgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}.fcard{background:#fff;border:1px solid var(--line);border-radius:12px;padding:6px;cursor:pointer;font-size:13px}.fcard img,.fcard .fsem{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:8px;background:var(--card2);display:block;margin-bottom:4px}.fcard .fsem{display:flex;align-items:center;justify-content:center;text-align:center;color:var(--mut)}.fcard.anu{opacity:.45}
 .pesp{margin-top:12px}@media print{.pesp{break-after:page;border:0;padding:0}.pass{display:flex}}
 </style>
 </head>
@@ -1993,7 +1994,7 @@ async function tFuncionarios(){
 const FACE_URL='https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/';
 // detector de foto/tela (modelos antispoof + liveness da biblioteca Human, mesmo autor; rodam no tfjs que vem com o face-api)
 const HUMAN_URL='https://cdn.jsdelivr.net/npm/@vladmandic/human@3.3.6/';
-const SPOOF_REAL=0.5, SPOOF_LIVE=0.5;
+const SPOOF_ON=false, SPOOF_REAL=0.5, SPOOF_LIVE=0.5; // detector de foto/tela desligado (01/12: deu a mesma nota pra foto e rosto); fica só o virar o rosto
 let SPOOF=null;
 function spoofCarregar(){ if(SPOOF) return SPOOF; SPOOF=Promise.all([faceapi.tf.loadGraphModel(HUMAN_URL+'models/antispoof.json'),faceapi.tf.loadGraphModel(HUMAN_URL+'models/liveness.json')]).catch(e=>{ SPOOF=null; throw e; }); return SPOOF; }
 // nota de "rosto de verdade" (real) e "vivo" (live), 0 a 1, do recorte do rosto no vídeo
@@ -2043,15 +2044,15 @@ async function ptVivo(p, video, msg, ROST, descRec){
     let r=null; try{ r=await faceVivo(video); }catch(e){}
     faceCaixa(video,r,p.nome);
     if(!r||r.tam<0.1){ if(++semRosto>15){ msg('Perdi o rosto. Tente de novo.','bad'); return null; } continue; } semRosto=0;
-    try{ notas.push(await spoofNota(video,r.caixa)); }catch(e){}
+    if(SPOOF_ON) try{ notas.push(await spoofNota(video,r.caixa)); }catch(e){}
     if(!virou){ msg(`${p.nome}, vire o rosto para a ${lado.toUpperCase()} ${lado==='esquerda'?'⬅':'➡'}`,'midc');
       if(r.giro>0.42&&r.giro<0.58) foto=fotoDe(video)||foto;
       if(lado==='esquerda'?(r.giro<0.35&&r.nariz<-0.1):(r.giro>0.65&&r.nariz>0.1)) virou=true; }
     else { msg('Agora olhe de frente ✓','ok'); if(r.giro>0.4&&r.giro<0.6&&Math.abs(r.nariz)<0.07){
       const vivo={ real:Math.round(media('real')*100)/100, live:Math.round(media('live')*100)/100, n:notas.length };
-      if(notas.length<3){ msg('Não consegui conferir. Tente de novo.','bad'); return null; }
-      if(vivo.real<SPOOF_REAL||vivo.live<SPOOF_LIVE){ msg(`Parece foto ou tela, não rosto de verdade (nota ${vivo.real} / ${vivo.live}).`,'bad'); return null; }
-      return { descritor:descRec, foto, vivo }; } }
+      if(SPOOF_ON&&notas.length<3){ msg('Não consegui conferir. Tente de novo.','bad'); return null; }
+      if(SPOOF_ON&&(vivo.real<SPOOF_REAL||vivo.live<SPOOF_LIVE)){ msg(`Parece foto ou tela, não rosto de verdade (nota ${vivo.real} / ${vivo.live}).`,'bad'); return null; }
+      return { descritor:descRec, foto, vivo:SPOOF_ON?vivo:null }; } }
   }
   if(vivo()) msg(`Não vi virar o rosto para a ${lado}. Tente de novo.`,'bad');
   return null;
@@ -2094,7 +2095,7 @@ async function tPonto(){
   const msg=(t,c)=>{ const e=$('#pfm'); if(e){ e.textContent=t; e.className='pfmsg'+(c?' '+c:''); } };
   try{ PT_CAM=await camLigar($('#pfv')); }catch(e){ return msg('Câmera não ligou. Libere a câmera no navegador ou use o PIN.','bad'); }
   msg('Carregando o reconhecimento…');
-  try{ await faceCarregar(); await spoofCarregar(); const pv=$('#pfv'); if(pv&&pv.videoWidth) await spoofNota(pv,{x:0,y:0,w:pv.videoWidth/2,h:pv.videoHeight/2}).catch(()=>{}); }catch(e){ return msg((e.message||'Não carregou o reconhecimento.')+' Use o PIN.','bad'); }
+  try{ await faceCarregar(); if(SPOOF_ON){ await spoofCarregar(); const pv=$('#pfv'); if(pv&&pv.videoWidth) await spoofNota(pv,{x:0,y:0,w:pv.videoWidth/2,h:pv.videoHeight/2}).catch(()=>{}); } }catch(e){ return msg((e.message||'Não carregou o reconhecimento.')+' Use o PIN.','bad'); }
   let cand=null, seguidos=0; const recente={};
   const passo=async()=>{ if(!vivo()) return;
     if(pausa||$('#modal').innerHTML){ PT_LOOP=setTimeout(passo,500); return; }
@@ -2200,13 +2201,13 @@ async function ptCadRosto(p, depois){
 }
 
 // ===== ponto e banco de horas (gestão): Hoje, Espelho do mês, Banco de horas, Configurar
-const PT_SUB=[['dia','Dia'],['espelho','Espelho do mês'],['banco','Banco de horas'],['config','Configurar']];
+const PT_SUB=[['dia','Dia'],['fotos','Conferir fotos'],['espelho','Espelho do mês'],['banco','Banco de horas'],['config','Configurar']];
 const DSEM=['dom','seg','ter','qua','qui','sex','sáb'];
 async function tPontoAdm(){
   S.psub=S.psub||'dia';
   app.innerHTML=`<div class="row noprint" id="psb" style="margin-bottom:12px">${PT_SUB.map(([k,n])=>`<button class="st ${S.psub===k?'on blue':''}" data-s="${k}" style="font-size:14px;padding:7px 14px">${n}</button>`).join('')}</div><div id="pc"></div>`;
   $('#psb').querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{ S.psub=b.dataset.s; tPontoAdm(); });
-  await ({dia:ptDia,espelho:ptEspelho,banco:ptBanco,config:ptConfig})[S.psub]();
+  await ({dia:ptDia,fotos:ptFotos,espelho:ptEspelho,banco:ptBanco,config:ptConfig})[S.psub]();
 }
 const ptBat=(b,clic)=>`<span class="pbat ${b.anulado?'anu':''}" ${clic?`data-b="${b.id}"`:''} title="${esc((b.anulado?'Anulada: '+(b.anulado_obs||''):b.tipo)+(b.origem==='ajuste'?' · ajuste de '+(b.por||'')+': '+(b.obs||''):b.obs?' · '+b.obs:''))}">${b.hora}${b.origem==='ajuste'?'✎':''}${b.foto?' 📷':''}</span>`;
 function ptVerBatida(b, pessoa, depois){
@@ -2259,6 +2260,24 @@ function ptSaidaAntecipada(p, depois){
     modal(`<h2 style="margin-top:0">Código de ${esc(r.nome)}</h2><div style="font-size:56px;font-weight:800;letter-spacing:.15em;text-align:center;margin:16px 0">${r.codigo}</div>
       <p class="mut" style="text-align:center">Vale só hoje (${brData(r.data)}) e só uma vez. Passe para a pessoa; ele não aparece de novo.</p><div class="row" style="justify-content:center"><button class="btn" id="sok">Feito</button></div>`);
     $('#sok').onclick=()=>{ modal(''); depois(); }; });
+}
+// conferir as fotos das batidas (fim do mês): grade com todas as fotos; clique abre grande com "Anular batida"
+async function ptFotos(){
+  S.pmes=S.pmes||hojeISO().slice(0,7);
+  const pes=B.funcionarios.filter(f=>f.ativo!==0);
+  $('#pc').innerHTML=`<div class="row"><input type="month" id="fm" value="${S.pmes}"><select id="fp"><option value="">Todos</option>${pes.map(p=>`<option value="${p.id}" ${S.fpes===p.id?'selected':''}>${esc(p.nome)}</option>`).join('')}</select>
+    <span class="mut">Olhe se alguma foto é de tela de celular, papel ou outra pessoa. Clique na foto para ver grande e anular a batida.</span></div><div id="fl" class="vazio">Carregando…</div>`;
+  $('#fm').onchange=()=>{ S.pmes=$('#fm').value; ptFotos(); }; $('#fp').onchange=()=>{ S.fpes=+$('#fp').value||null; ptFotos(); };
+  const L=await api(`/api/ponto/fotos?mes=${S.pmes}${S.fpes?'&funcionario_id='+S.fpes:''}`);
+  const dias=[...new Set(L.map(x=>x.data))];
+  $('#fl').className='';
+  $('#fl').innerHTML=dias.map(d=>`<h2 style="margin:16px 0 6px">${new Date(d+'T12:00').toLocaleDateString('pt-BR',{weekday:'long',day:'2-digit',month:'2-digit'})}</h2>
+    <div class="fgrid">${L.filter(x=>x.data===d).map(x=>`<div class="fcard ${x.anulado?'anu':''}" data-i="${x.id}">${x.foto?`<img data-f="${x.id}" alt="">`:'<div class="fsem">sem foto<br>'+(x.origem==='ajuste'?'(ajuste)':x.origem==='tablet'?'(PIN)':'')+'</div>'}
+      <div><b>${esc(x.nome)}</b><br><span class="mut">${x.hora} · ${esc(x.tipo)}</span></div></div>`).join('')}</div>`).join('')||'<div class="card vazio">Nenhuma batida neste mês.</div>';
+  $('#fl').querySelectorAll('[data-i]').forEach(c=>c.onclick=()=>{ const x=L.find(y=>y.id===+c.dataset.i); ptVerBatida(x,x.nome,ptFotos); });
+  const obs=new IntersectionObserver(es=>es.forEach(e=>{ if(!e.isIntersecting) return; obs.unobserve(e.target); const im=e.target;
+    api('/api/ponto/foto/'+im.dataset.f).then(r=>{ if(r.foto) im.src=r.foto; }).catch(()=>{}); }),{rootMargin:'300px'});
+  $('#fl').querySelectorAll('img[data-f]').forEach(i=>obs.observe(i));
 }
 async function ptEspelho(){
   S.pmes=S.pmes||hojeISO().slice(0,7);
