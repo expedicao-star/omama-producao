@@ -173,7 +173,9 @@ const PONTO_DDL = ["create table if not exists ponto (id integer primary key, fu
   "delete from ponto_foto where not exists (select 1 from migracao where nome='zera_ponto2')", "delete from ponto where not exists (select 1 from migracao where nome='zera_ponto2')", "delete from ponto_codigo where not exists (select 1 from migracao where nome='zera_ponto2')", "delete from presenca where auto=1 and not exists (select 1 from migracao where nome='zera_ponto2')", "delete from ponto_param where k='fechado_ate' and not exists (select 1 from migracao where nome='zera_ponto2')",
   "insert or ignore into migracao values('zera_ponto2')",
   "delete from ponto_foto where not exists (select 1 from migracao where nome='zera_ponto3')", "delete from ponto where not exists (select 1 from migracao where nome='zera_ponto3')", "delete from ponto_codigo where not exists (select 1 from migracao where nome='zera_ponto3')", "delete from presenca where auto=1 and not exists (select 1 from migracao where nome='zera_ponto3')", "delete from ponto_param where k='fechado_ate' and not exists (select 1 from migracao where nome='zera_ponto3')",
-  "insert or ignore into migracao values('zera_ponto3')"];
+  "insert or ignore into migracao values('zera_ponto3')",
+  "delete from ponto_foto where not exists (select 1 from migracao where nome='zera_ponto4')", "delete from ponto where not exists (select 1 from migracao where nome='zera_ponto4')", "delete from ponto_codigo where not exists (select 1 from migracao where nome='zera_ponto4')", "delete from presenca where auto=1 and not exists (select 1 from migracao where nome='zera_ponto4')", "delete from ponto_param where k='fechado_ate' and not exists (select 1 from migracao where nome='zera_ponto4')",
+  "insert or ignore into migracao values('zera_ponto4')"];
 // reconhecimento facial: descritor de 128 números (face-api no tablet); o servidor confere a distância com os rostos cadastrados
 const USA_PONTO = "(f.pin_hash is not null or exists (select 1 from ponto_rosto r where r.funcionario_id=f.id))";
 const LIMIAR_ROSTO = 0.5;
