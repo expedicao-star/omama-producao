@@ -138,7 +138,7 @@ function escolher(titulo, opcoes){ // opcoes: [{id,nome,sub}]
     document.querySelectorAll('#modal [data-id]').forEach(c=>c.onclick=()=>{modal('');res(+c.dataset.id)});
   });
 }
-const pessoas = setor_id => [...B.funcionarios].sort((a,b)=>(b.setor_id===setor_id)-(a.setor_id===setor_id)||a.nome.localeCompare(b.nome)).map(f=>({id:f.id,nome:f.nome,sub:(B.setores.find(s=>s.id===f.setor_id)||{}).nome}));
+const pessoas = setor_id => [...B.funcionarios].filter(f=>!f.ponto_livre).sort((a,b)=>(b.setor_id===setor_id)-(a.setor_id===setor_id)||a.nome.localeCompare(b.nome)).map(f=>({id:f.id,nome:f.nome,sub:(B.setores.find(s=>s.id===f.setor_id)||{}).nome}));
 
 // ===== login
 let EU=null;
@@ -1949,13 +1949,14 @@ async function tFuncionarios(){
     <h2>Equipe</h2><div class="card" id="fl">Carregando…</div>`;
   $('#na').onclick=tenta(async()=>{ const n=$('#nn').value.trim(); if(!n) throw new Error('Escreva o nome'); await api('/api/funcionarios',{nome:n,setor_id:+$('#ns').value}); B=await api('/api/base'); toast(n+' adicionado'); tFuncionarios(); });
   const l=await api('/api/funcionarios');
-  $('#fl').innerHTML=`<table><tr><th>Nome</th><th>Setor</th><th>Situação</th><th></th></tr>${l.map(f=>`<tr style="${f.ativo?'':'opacity:.5'}"><td><b>${esc(f.nome)}</b></td><td>${esc(f.setor||'—')}</td><td>${f.ativo?'<span class="tag t-produzindo">Ativo</span>':'<span class="tag t-pendente">Inativo</span>'}</td><td class="n"><button class="btn sec sm" data-f="${f.id}">Editar</button></td></tr>`).join('')}</table>`;
+  $('#fl').innerHTML=`<table><tr><th>Nome</th><th>Setor</th><th>Situação</th><th></th></tr>${l.map(f=>`<tr style="${f.ativo?'':'opacity:.5'}"><td><b>${esc(f.nome)}</b></td><td>${esc(f.setor||'—')}${f.ponto_livre?' <span class="tag t-pendente">ponto livre</span>':''}</td><td>${f.ativo?'<span class="tag t-produzindo">Ativo</span>':'<span class="tag t-pendente">Inativo</span>'}</td><td class="n"><button class="btn sec sm" data-f="${f.id}">Editar</button></td></tr>`).join('')}</table>`;
   $('#fl').querySelectorAll('[data-f]').forEach(b=>b.onclick=()=>{ const f=l.find(x=>x.id===+b.dataset.f);
     modal(`<h2 style="margin-top:0">Editar ${esc(f.nome)}</h2><div class="row"><input id="en" value="${esc(f.nome)}"><select id="es"><option value="">Sem setor</option>${B.setores.map(s=>`<option value="${s.id}" ${s.id===f.setor_id?'selected':''}>${esc(s.nome)}</option>`).join('')}</select>
       <label class="row" style="gap:4px"><input type="checkbox" id="ea" ${f.ativo?'checked':''}> Ativo</label></div><p class="mut">Inativo some das listas de quem faz operação e da assiduidade, mas o histórico fica guardado.</p>
+      <label class="row" style="gap:6px;margin-bottom:10px"><input type="checkbox" id="epl" ${f.ponto_livre?'checked':''}> <b>Ponto livre:</b> fora da produção, bate só entrada e saída e o ponto conta as horas (sem jornada, falta ou atraso automático)</label>
       <div class="row"><button class="btn" id="eg">Salvar</button><button class="btn sec" id="ex">Voltar</button></div>`);
     $('#ex').onclick=()=>modal('');
-    $('#eg').onclick=tenta(async()=>{ await api('/api/funcionarios/'+f.id,{nome:$('#en').value,setor_id:+$('#es').value||null,ativo:$('#ea').checked}); B=await api('/api/base'); toast('Salvo'); modal(''); tFuncionarios(); }); });
+    $('#eg').onclick=tenta(async()=>{ await api('/api/funcionarios/'+f.id,{nome:$('#en').value,setor_id:+$('#es').value||null,ativo:$('#ea').checked,ponto_livre:$('#epl').checked}); B=await api('/api/base'); toast('Salvo'); modal(''); tFuncionarios(); }); });
 }
 
 // ===== reconhecimento facial (face-api no navegador; modelos do CDN, ficam no cache do tablet)
@@ -1997,7 +1998,7 @@ async function tPonto(){
   let Q={pessoas:[]}, ROST=[], pausa=false;
   const carregar=async()=>{ if(!vivo()) return; try{ [Q,ROST]=await Promise.all([api('/api/ponto/quadro'),api('/api/ponto/rostos')]); }catch(e){ return; } if(!$('#pgr')) return;
     $('#pgr').className='pgrid';
-    $('#pgr').innerHTML=Q.pessoas.map(p=>{ const u=p.batidas[p.batidas.length-1], usa=p.tem_pin||p.tem_rosto; const st=!usa?['não usa o ponto','#bbb']:!p.batidas.length?['ainda não bateu','var(--line)']:p.dentro?['trabalhando desde '+u,'var(--ok)']:p.batidas.length===2?['no almoço desde '+u,'var(--mid)']:['saiu '+u,'var(--mut)'];
+    $('#pgr').innerHTML=Q.pessoas.map(p=>{ const u=p.batidas[p.batidas.length-1], usa=p.tem_pin||p.tem_rosto; const st=!usa?['não usa o ponto','#bbb']:!p.batidas.length?['ainda não bateu','var(--line)']:p.dentro?['trabalhando desde '+u,'var(--ok)']:p.batidas.length===2&&!p.livre?['no almoço desde '+u,'var(--mid)']:['saiu '+u,'var(--mut)'];
       return `<button class="pbt" data-p="${p.id}" style="border-left-color:${st[1]};${usa?'':'opacity:.5'}"><b>${esc(p.nome)}</b><small>${esc(st[0])}${p.tem_rosto?'':usa?' · sem rosto':''}</small></button>`; }).join('')||'<div class="vazio">Nenhum funcionário ativo.</div>';
     $('#pgr').querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{ const p=Q.pessoas.find(x=>x.id===+b.dataset.p); if(!p.tem_pin) return toast(p.nome+' não tem PIN. Bata pelo rosto ou peça um PIN ao administrador.',1); pausa=true; ptBater(p,()=>{ pausa=false; carregar(); }); }); };
   await carregar(); PT_Q=setInterval(carregar,60000);
@@ -2112,13 +2113,13 @@ async function ptDia(){
   const usa=d.pessoas.filter(p=>p.tem_pin||p.batidas.length), nao=d.pessoas.filter(p=>!p.tem_pin&&!p.batidas.length);
   const sit=p=>{ const v=p.batidas.filter(b=>!b.anulado); if(p.presenca&&['atestado','folga','falta_justificada'].includes(p.presenca.status)) return [(PRES[p.presenca.status]||[p.presenca.status])[0],'blue'];
     if(!v.length) return p.util?(p.hoje?['Ainda não bateu','mut']:['Falta','bad']):['Folga','mut'];
-    if(p.incompleto) return ['Falta batida','bad']; if(p.aberto) return [v.length===1?'Trabalhando':v.length===3?'Trabalhando':'Hora extra','ok'];
-    return v.length===2&&p.hoje?['No almoço','midc']:['Saiu','mut']; };
+    if(p.incompleto) return ['Falta batida','bad']; if(p.aberto) return [p.livre||v.length===1||v.length===3?'Trabalhando':'Hora extra','ok'];
+    return v.length===2&&p.hoje&&!p.livre?['No almoço','midc']:['Saiu','mut']; };
   $('#pl').className='';
   $('#pl').innerHTML=`<div class="card" style="overflow-x:auto;margin-top:10px"><table><tr><th>Pessoa</th><th>Situação</th><th>Batidas</th><th class="n">Trabalhado</th><th class="n">Atraso</th><th class="n">Saldo</th><th></th></tr>
-    ${usa.map(p=>{ const [s,c]=sit(p); return `<tr><td><b>${esc(p.nome)}</b> <span class="mut">${esc(p.setor||'')}</span></td><td><span class="tag" style="${c==='ok'?'background:#dcf3e4;color:#2f9e5b':TAGC[c]||''}">${s}</span></td>
+    ${usa.map(p=>{ const [s,c]=sit(p); return `<tr><td><b>${esc(p.nome)}</b> <span class="mut">${esc(p.livre?'ponto livre':p.setor||'')}</span></td><td><span class="tag" style="${c==='ok'?'background:#dcf3e4;color:#2f9e5b':TAGC[c]||''}">${s}</span></td>
       <td>${p.batidas.map(b=>ptBat(b,1)).join(' ')||'<span class="mut">—</span>'}</td><td class="n">${p.batidas.length?ptHoras(p.trabalhado):''}</td>
-      <td class="n ${p.atraso>d.tolerancia?'midc':''}">${p.atraso>d.tolerancia?p.atraso+' min':''}</td><td class="n ${p.saldo<0?'bad':p.saldo>0?'ok':''}">${p.hoje||!p.util&&!p.batidas.length?'':ptMin(p.saldo)}</td>
+      <td class="n ${p.atraso>d.tolerancia?'midc':''}">${p.atraso>d.tolerancia?p.atraso+' min':''}</td><td class="n ${p.saldo<0?'bad':p.saldo>0?'ok':''}">${p.hoje||p.livre||!p.util&&!p.batidas.length?'':ptMin(p.saldo)}</td>
       <td class="n"><button class="btn sec sm" data-aj="${p.id}">+ Batida</button></td></tr>`; }).join('')}</table>
     <p class="mut">✎ = ajuste lançado à mão · 📷 = tem foto (clique na hora para ver ou anular). Saldo dentro da tolerância conta como zero.</p></div>
     ${nao.length?`<p class="mut">Não usam o ponto (sem rosto nem PIN): ${nao.map(p=>esc(p.nome)).join(', ')}</p>`:''}`;
@@ -2133,9 +2134,9 @@ async function ptEspelho(){
   const d=await api(`/api/ponto/espelho?mes=${S.pmes}${S.ppes?'&funcionario_id='+S.ppes:''}`);
   const nomeMes=new Date(S.pmes+'-15T12:00').toLocaleDateString('pt-BR',{month:'long',year:'numeric'});
   $('#pl').className='';
-  $('#pl').innerHTML=d.pessoas.map(p=>{ const mx=Math.max(4,...p.dias.map(x=>x.batidas.filter(b=>!b.anulado).length));
-    return `<div class="card pesp"><div class="row" style="justify-content:space-between"><div><h2 style="margin:0">Espelho de ponto · ${esc(nomeMes)}</h2><div><b>${esc(p.nome)}</b> · ${esc(p.setor||'')} · OMAMA</div></div><img src="icone.svg" style="height:34px" onerror="this.remove()"></div>
-    <table class="ptab"><tr><th>Dia</th>${[...Array(mx)].map((_,i)=>`<th>${['Entrada','Saída alm.','Volta alm.','Saída'][i]||(i%2?'Saída':'Entrada')}</th>`).join('')}<th class="n">Trabalhado</th><th class="n">Previsto</th><th class="n">Saldo</th><th>Ocorrência</th></tr>
+  $('#pl').innerHTML=d.pessoas.map(p=>{ const mx=Math.max(p.dias[0]&&p.dias[0].livre?2:4,...p.dias.map(x=>x.batidas.filter(b=>!b.anulado).length));
+    return `<div class="card pesp"><div class="row" style="justify-content:space-between"><div><h2 style="margin:0">Espelho de ponto · ${esc(nomeMes)}</h2><div><b>${esc(p.nome)}</b> · ${esc(p.dias[0]&&p.dias[0].livre?'ponto livre (só horas)':p.setor||'')} · OMAMA</div></div><img src="icone.svg" style="height:34px" onerror="this.remove()"></div>
+    <table class="ptab"><tr><th>Dia</th>${[...Array(mx)].map((_,i)=>`<th>${(p.dias[0]&&p.dias[0].livre?null:['Entrada','Saída alm.','Volta alm.','Saída'][i])||(i%2?'Saída':'Entrada')}</th>`).join('')}<th class="n">Trabalhado</th><th class="n">Previsto</th><th class="n">Saldo</th><th>Ocorrência</th></tr>
     ${p.dias.map(x=>{ const v=x.batidas.filter(b=>!b.anulado), oc=[x.feriado?'Feriado':'', x.presenca?((PRES[x.presenca.status]||[x.presenca.status])[0]+(x.presenca.obs&&!/^Ponto:/.test(x.presenca.obs)?': '+x.presenca.obs:'')):'', x.incompleto?'Falta batida':'', v.some(b=>b.origem==='ajuste')?'Ajuste ✎':''].filter(Boolean).join(' · ');
       return `<tr style="${!x.util&&!v.length?'color:var(--mut)':''}"><td>${x.data.slice(8)} ${DSEM[x.dow]}</td>${[...Array(mx)].map((_,i)=>`<td>${v[i]?v[i].hora+(v[i].origem==='ajuste'?'✎':''):''}</td>`).join('')}
       <td class="n">${v.length?ptHoras(x.trabalhado):''}</td><td class="n">${x.previsto?ptHoras(x.previsto):''}</td><td class="n ${x.saldo<0?'bad':x.saldo>0?'ok':''}">${x.fora_periodo||x.hoje||(!x.previsto&&!v.length)?'':ptMin(x.saldo)}</td><td class="mut">${esc(oc)}</td></tr>`; }).join('')}</table>
