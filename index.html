@@ -2007,7 +2007,7 @@ async function faceLer(video){
   const b=r.detection.box;
   return { descritor:Array.from(r.descriptor), score:r.detection.score, tam:b.width/video.videoWidth, caixa:{x:b.x,y:b.y,w:b.width,h:b.height} };
 }
-// prova de vida (contra foto no celular): tem que piscar
+// prova de vida (contra foto no celular): virar o rosto para o lado sorteado
 async function faceVivo(video){
   if(!video||!video.videoWidth) return null;
   const r=await faceapi.detectSingleFace(video,new faceapi.TinyFaceDetectorOptions({inputSize:224,scoreThreshold:0.5})).withFaceLandmarks();
@@ -2018,21 +2018,19 @@ async function faceVivo(video){
   const b=r.detection.box; return { ear, giro, tam:b.width/video.videoWidth, caixa:{x:b.x,y:b.y,w:b.width,h:b.height} };
 }
 async function ptVivo(p, video, msg, ROST, descRec){
-  // rápido: fica olhando a piscada natural (a gente pisca a cada 2–4 s). Só pede "pisque" se não piscar sozinho em 2 s. Foto parada não pisca.
-  // o rosto já foi reconhecido antes (descRec); aqui só confere que é gente de verdade e que o rosto não saiu do quadro
-  const ini=Date.now(), limite=12000; let semRosto=0, fechou=false, abertos=[], foto=fotoDe(video);
+  // prova de vida: virar o rosto para o lado sorteado e voltar de frente. Foto parada não vira; vídeo gravado não sabe o lado.
+  const lado=Math.random()<0.5?'esquerda':'direita', ini=Date.now(), limite=10000; let semRosto=0, virou=false, foto=fotoDe(video);
   const vivo=()=>S.tab==='ponto'&&$('#pfv');
   while(vivo()&&Date.now()-ini<limite){
     let r=null; try{ r=await faceVivo(video); }catch(e){}
     faceCaixa(video,r,p.nome);
-    if(!r||r.tam<0.12){ if(++semRosto>15){ msg('Perdi o rosto. Tente de novo.','bad'); return null; } continue; } semRosto=0;
-    msg(Date.now()-ini<2000?`${p.nome}…`:`${p.nome}, pisque os olhos 👁`,Date.now()-ini<2000?'':'midc');
-    abertos.push(r.ear); if(abertos.length>10) abertos.shift();
-    const base=Math.max(...abertos);
-    if(!fechou){ if(abertos.length>=3&&r.ear<base*0.8) fechou=true; else foto=fotoDe(video)||foto; }
-    else if(r.ear>base*0.9||r.ear>(Math.min(...abertos)+base)/2*1.1) return { descritor:descRec, foto };
+    if(!r||r.tam<0.1){ if(++semRosto>15){ msg('Perdi o rosto. Tente de novo.','bad'); return null; } continue; } semRosto=0;
+    if(!virou){ msg(`${p.nome}, vire o rosto para a ${lado.toUpperCase()} ${lado==='esquerda'?'⬅':'➡'}`,'midc');
+      if(r.giro>0.42&&r.giro<0.58) foto=fotoDe(video)||foto;
+      if(lado==='esquerda'?r.giro<0.35:r.giro>0.65) virou=true; }
+    else { msg('Agora olhe de frente ✓','ok'); if(r.giro>0.4&&r.giro<0.6) return { descritor:descRec, foto }; }
   }
-  if(vivo()) msg('Não vi a piscada. Tente de novo, de frente e com luz no rosto.','bad');
+  if(vivo()) msg(`Não vi virar o rosto para a ${lado}. Tente de novo.`,'bad');
   return null;
 }
 // quadrado verde que segue o rosto (o vídeo aparece espelhado e cortado para preencher o quadro)
