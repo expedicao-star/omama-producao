@@ -2061,6 +2061,13 @@ async function tPonto(){
     PT_LOOP=setTimeout(passo,120); };
   msg('Olhe para a câmera'); passo();
 }
+// não pode bater antes do horário sem saída antecipada liberada pelo administrador
+function ptBloqueado(p, dados, depois){
+  modal(`<div class="pok"><div style="font-size:60px;line-height:1">⛔</div><div style="font-size:28px;font-weight:800;margin-top:8px">${esc(p.nome)}</div>
+    <p style="font-size:20px;margin:10px 0 4px"><b>${esc(dados.tipo||'Saída')}</b> só a partir das <b>${esc(dados.a_partir||'')}</b>.</p>
+    <p class="mut" style="font-size:16px">Para sair antes, fale com o administrador para liberar a saída antecipada.</p></div>`);
+  $('#mbg').onclick=null; setTimeout(()=>{ if($('.pok')) modal(''); depois(); },5000);
+}
 // tela de sucesso da batida
 function ptSucesso(r, depois, ms=3000){
   modal(`<div class="pok"><div class="pokv">✓</div><div style="font-size:30px;font-weight:800">${esc(r.tipo)} ${esc(r.hora)}</div><div style="font-size:22px">${esc(r.nome)}</div>
@@ -2072,7 +2079,7 @@ function ptCodigo(p, dados, enviar, depois){
   let cod='', enviando=false, t=setTimeout(()=>{ modal(''); depois(false); },60000);
   modal(`<div class="row" style="justify-content:space-between"><h2 style="margin:0">${esc(p.nome)}</h2><button class="btn sec sm" id="kx">Cancelar</button></div>
     <p style="font-size:18px;margin:6px 0 4px"><b>${esc(dados.tipo||'Saída')}</b> só a partir das <b>${esc(dados.a_partir||'')}</b>.</p>
-    <p class="mut" style="font-size:15px;margin:0 0 8px">Para sair antes, digite o código de saída antecipada que o administrador te deu.</p>
+    <p class="mut" style="font-size:15px;margin:0 0 8px">A saída antecipada foi liberada: digite o código que o administrador te deu.</p>
     <div id="kdots" class="pdots"></div><div class="pkey">${[1,2,3,4,5,6,7,8,9,'⌫',0,'✓'].map(k=>`<button data-k="${k}" class="${k==='✓'?'ok':''}">${k}</button>`).join('')}</div>`);
   $('#mbg').onclick=null; $('#kx').onclick=()=>{ clearTimeout(t); modal(''); depois(false); };
   const dots=()=>$('#kdots').innerHTML=cod?cod.split('').join(' '):'<span class="mut">Código de 6 números</span>'; dots();
@@ -2092,7 +2099,7 @@ function ptConfirmaRosto(p, descritor, video, depois){
   const fim=ok=>{ clearInterval(t); depois(ok); };
   const bater=async()=>{ if(foi) return; foi=true; clearInterval(t);
     try{ const r=await api('/api/ponto/bater',{funcionario_id:p.id,descritor,foto}); ptSucesso(r,()=>fim(true));
-    }catch(e){ if(e.dados&&e.dados.precisa_codigo){ ptCodigo(p,e.dados,codigo=>api('/api/ponto/bater',{funcionario_id:p.id,descritor,foto,codigo}),fim); return; }
+    }catch(e){ if(e.dados&&e.dados.bloqueado){ ptBloqueado(p,e.dados,()=>fim(true)); return; } if(e.dados&&e.dados.precisa_codigo){ ptCodigo(p,e.dados,codigo=>api('/api/ponto/bater',{funcionario_id:p.id,descritor,foto,codigo}),fim); return; }
       modal(''); if(e.message!=='401') toast(e.message,1); fim(false); } };
   $('#rok').onclick=bater; $('#rno').onclick=()=>{ clearInterval(t); modal(''); setTimeout(()=>fim(false),2500); };
   t=setInterval(()=>{ n--; if($('#rn')) $('#rn').textContent=n; if(n<=0) bater(); },1000);
@@ -2113,7 +2120,7 @@ async function ptBater(p, depois){
     enviando=true;
     const foto=fotoDe($('#pfv'));
     try{ const r=await api('/api/ponto/bater',{funcionario_id:p.id,pin,foto}); ptSucesso(r,depois,3500);
-    }catch(e){ if(e.dados&&e.dados.precisa_codigo){ const pn=pin; ptCodigo(p,e.dados,codigo=>api('/api/ponto/bater',{funcionario_id:p.id,pin:pn,foto,codigo}),()=>depois()); return; }
+    }catch(e){ if(e.dados&&e.dados.bloqueado){ ptBloqueado(p,e.dados,()=>depois()); return; } if(e.dados&&e.dados.precisa_codigo){ const pn=pin; ptCodigo(p,e.dados,codigo=>api('/api/ponto/bater',{funcionario_id:p.id,pin:pn,foto,codigo}),()=>depois()); return; }
       enviando=false; pin=''; dots(); if(e.message!=='401') toast(e.message,1); } });
 }
 // cadastro do rosto (Configurar): 5 leituras com a pessoa de frente
