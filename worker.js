@@ -153,7 +153,10 @@ const PONTO_DDL = ["create table if not exists ponto (id integer primary key, fu
   "update funcionario set ponto_livre=0 where nome='Emanuel' and not exists (select 1 from migracao where nome='teste_emanuel1')",
   "insert into ponto(funcionario_id, data, hora, origem, obs, usuario_nome) select f.id, date('now','-4 hours'), date('now','-4 hours') || ' 11:00:00', 'ajuste', 'teste pedido pelo Emanuel', 'Claude' from funcionario f where f.nome='Emanuel' and not exists (select 1 from migracao where nome='teste_emanuel1')",
   "insert into ponto(funcionario_id, data, hora, origem, obs, usuario_nome) select f.id, date('now','-4 hours'), date('now','-4 hours') || ' 15:00:00', 'ajuste', 'teste pedido pelo Emanuel', 'Claude' from funcionario f where f.nome='Emanuel' and not exists (select 1 from migracao where nome='teste_emanuel1')",
-  "insert or ignore into migracao values('teste_emanuel1')"];
+  "insert or ignore into migracao values('teste_emanuel1')",
+  // as batidas de teste do Emanuel de 01/12 (10:46, 10:48, 10:55, 12:19) ficam anuladas, sobra entrada 07:00 + saída almoço 11:00
+  "update ponto set anulado=1, anulado_obs='batida de teste, anulada a pedido do Emanuel' where id in (1,3,4,6) and origem='rosto' and data='2026-12-01' and funcionario_id=(select id from funcionario where nome='Emanuel') and not exists (select 1 from migracao where nome='teste_emanuel2')",
+  "insert or ignore into migracao values('teste_emanuel2')"];
 // reconhecimento facial: descritor de 128 números (face-api no tablet); o servidor confere a distância com os rostos cadastrados
 const USA_PONTO = "(f.pin_hash is not null or exists (select 1 from ponto_rosto r where r.funcionario_id=f.id))";
 const LIMIAR_ROSTO = 0.5;
