@@ -965,7 +965,8 @@ const app = {
         const comps = await all(DB, `select c.insumo_id, c.qtd, i.nome,
             coalesce((select sum(qtd) from estoque_mov where item_id=c.insumo_id and deposito_id=?),0) saldo
           from composicao c join item i on i.id=c.insumo_id where c.item_id=?`, DEP_PATIO, item.id);
-        const falta = comps.filter(c => c.saldo + 1e-9 < c.qtd * body.qtd);
+        const semBaixa = !!(usuario.admin && body.sem_baixa); // regularização: peça já em produção, bloco já fora do Pátio
+        const falta = semBaixa ? [] : comps.filter(c => c.saldo + 1e-9 < c.qtd * body.qtd);
         if (falta.length) return json(req, { erro: 'Sem bloco no Pátio: ' + falta.map(c => `${c.nome} (precisa ${+(c.qtd * body.qtd).toFixed(3)}, tem ${+(+c.saldo).toFixed(3)})`).join('; ') }, 400);
         const max = await one(DB, "select max(codigo) m from op where origem is null and tipo='OP'");
         const codigo = Math.max(5000, (max && max.m) || 0) + 1;
@@ -978,12 +979,20 @@ const app = {
           .bind(codigo, item.id, body.qtd, body.previsao_inicio || agora().slice(0, 10), body.previsao_fim || (pi && pi.prazo) || null, ESTAGIO_INICIAL, pi ? pi.numero : (body.pedido || null), body.obs || null, pi ? pi.id : null).run();
         const op = await one(DB, 'select id from op where codigo=?', codigo);
         await DB.batch([
-          ...comps.map(c => DB.prepare('insert into estoque_mov(item_id, deposito_id, qtd, motivo, op_id) values(?,?,?,?,?)')
+          ...(semBaixa ? [] : comps).map(c => DB.prepare('insert into estoque_mov(item_id, deposito_id, qtd, motivo, op_id) values(?,?,?,?,?)')
             .bind(c.insumo_id, DEP_PATIO, -(c.qtd * body.qtd), 'Baixa na criação da OP ' + codigo, op.id)),
-          ...(comps.length ? [evento(DB, op.id, 'Blocos baixados do Pátio: ' + comps.map(c => `${+(c.qtd * body.qtd).toFixed(3)} × ${c.nome}`).join(', '))] : []),
+          ...(semBaixa ? [evento(DB, op.id, 'Regularização: OP aberta sem baixar bloco do Pátio' + (body.motivo ? ' (' + body.motivo + ')' : ''))] : []),
+          ...(comps.length && !semBaixa ? [evento(DB, op.id, 'Blocos baixados do Pátio: ' + comps.map(c => `${+(c.qtd * body.qtd).toFixed(3)} × ${c.nome}`).join(', '))] : []),
           ...rot.map(r => DB.prepare('insert into op_operacao(op_id, ordem, operacao_tipo_id, tempo_unit_min) values(?,?,?,?)').bind(op.id, r.ordem, r.operacao_tipo_id, r.tempo_min)),
           evento(DB, op.id, `OP criada: ${body.qtd} × ${item.nome}` + (pi ? ` para o pedido ${pi.numero} (${pi.cliente})` : ' (estoque)') + (rot.length ? '' : ' (item sem roteiro)')),
         ]);
+        if (usuario.admin && body.etapa) { // OP aberta já no meio do processo: etapas anteriores ficam feitas (sem tempo/pessoa)
+          const alvo = await one(DB, 'select oo.ordem from op_operacao oo join operacao_tipo t on t.id=oo.operacao_tipo_id where oo.op_id=? and t.nome=? order by oo.ordem limit 1', op.id, String(body.etapa));
+          if (alvo) { const ts = /^\d{4}-\d{2}-\d{2}$/.test(body.data_ref || '') ? body.data_ref + ' 19:30:00' : agora();
+            await DB.batch([DB.prepare("update op_operacao set status='finalizado', inicio=?, fim=?, minutos=0, sem_registro=1 where op_id=? and ordem<?").bind(ts, ts, op.id, alvo.ordem),
+              evento(DB, op.id, `OP aberta já na etapa ${body.etapa} (etapas anteriores feitas antes do lançamento)`)]);
+            await recalcularOp(DB, op.id); }
+        }
         return json(req, { ok: true, codigo });
       }
       if ((m = p.match(/^\/api\/ops\/(\d+)$/)) && req.method === 'GET') {
