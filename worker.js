@@ -522,7 +522,7 @@ async function comercial(DB) {
   await sincPrazos(DB);
   const hoje = hojeManaus();
   const [peds, itens, ops, cqs, fers, hvs] = await Promise.all([
-    all(DB, 'select * from pedido'),
+    all(DB, "select p.*, (select group_concat(e.nf, ', ') from envio e where e.pedido_id=p.id and coalesce(e.nf,'')<>'') nfs from pedido p"),
     all(DB, 'select pi.*, i.nome item_nome, i.familia, i.preco item_preco from pedido_item pi left join item i on i.id=pi.item_id'),
     all(DB, `select o.id, o.qtd, o.status, o.pedido_item_id, e.ordem from op o join estagio e on e.id=o.estagio_id where o.pedido_item_id is not null and o.status<>'cancelada' and o.tipo='OP'`),
     all(DB, 'select op_id, count(*) n from peca_qualidade group by op_id'),
@@ -597,7 +597,7 @@ async function comercial(DB) {
       pedido_origem: p.pedido_origem, previsao_entrega: p.previsao_entrega, data_entrega: p.data_entrega,
       pos_venda_dias: posVenda && p.data_pagamento && !['Entregue', 'Cancelada'].includes(status) ? networkdays(p.data_pagamento, hoje, fer) - 1 : null,
       meta, dias_meta: meta ? diasAte(hoje, meta, fer) : null, pecas: tot, cont,
-      posicao: p.posicao, prazo_comercial: p.prazo_combinado || padrao, prazo_padrao: padrao, trabalho_min: Math.round(trab), espera_dias: Math.ceil(esp / 1440), sem_madeira: semMadeira, valor: tipo === 'cliente' ? valor : 0, valor_aprox: tipo === 'cliente' && aprox > 0, tipo_sensio: TS[String(p.numero)] || null };
+      posicao: p.posicao, prazo_comercial: p.prazo_combinado || padrao, prazo_padrao: padrao, trabalho_min: Math.round(trab), espera_dias: Math.ceil(esp / 1440), sem_madeira: semMadeira, valor: tipo === 'cliente' ? valor : 0, valor_aprox: tipo === 'cliente' && aprox > 0, tipo_sensio: TS[String(p.numero)] || null, nfs: p.nfs || null };
   });
   return { hoje, proximo_util: workday(hoje, 1, fer), pedidos: r, pecasEstoque, ritmo, feriados: [...fer], semMad };
 }
