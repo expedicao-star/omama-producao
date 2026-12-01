@@ -160,7 +160,15 @@ const PONTO_DDL = ["create table if not exists ponto (id integer primary key, fu
   // 01/12: o Emanuel pediu pra zerar o histórico de ponto (tudo era teste). Rostos, PINs e jornada ficam.
   "delete from ponto_foto where not exists (select 1 from migracao where nome='zera_ponto1')", "delete from ponto where not exists (select 1 from migracao where nome='zera_ponto1')", "delete from ponto_codigo where not exists (select 1 from migracao where nome='zera_ponto1')", "delete from presenca where auto=1 and not exists (select 1 from migracao where nome='zera_ponto1')",
   "delete from ponto_param where k='fechado_ate' and not exists (select 1 from migracao where nome='zera_ponto1')", "update ponto_param set v=date('now','-4 hours') where k='inicio' and not exists (select 1 from migracao where nome='zera_ponto1')",
-  "insert or ignore into migracao values('zera_ponto1')"];
+  "insert or ignore into migracao values('zera_ponto1')",
+  // 01/12: setores fora da produção (não contam na capacidade, não têm fila de etapas) + pessoas novas do Emanuel
+  "alter table setor add column producao int not null default 1",
+  "insert or ignore into setor(nome, producao) values('Manutenção', 0)", "insert or ignore into setor(nome, producao) values('Foguista', 0)",
+  "update funcionario set ativo=0 where id=20 and nome='Ravel' and pin_hash is null and not exists (select 1 from ponto_rosto r where r.funcionario_id=20) and not exists (select 1 from migracao where nome='pessoas_0112')",
+  "update funcionario set setor_id=(select id from setor where nome='Manutenção') where nome='Ravel' and ativo=1 and not exists (select 1 from migracao where nome='pessoas_0112')",
+  "insert into funcionario(nome, setor_id) select 'José Washington', (select id from setor where nome='Foguista') where not exists (select 1 from funcionario where nome like 'Jos_ Wash%') and not exists (select 1 from migracao where nome='pessoas_0112')",
+  "insert into funcionario(nome, setor_id) select 'Raimundo Pinto', (select id from setor where nome='Foguista') where not exists (select 1 from funcionario where nome='Raimundo Pinto') and not exists (select 1 from migracao where nome='pessoas_0112')",
+  "insert or ignore into migracao values('pessoas_0112')"];
 // reconhecimento facial: descritor de 128 números (face-api no tablet); o servidor confere a distância com os rostos cadastrados
 const USA_PONTO = "(f.pin_hash is not null or exists (select 1 from ponto_rosto r where r.funcionario_id=f.id))";
 const LIMIAR_ROSTO = 0.5;
@@ -455,13 +463,13 @@ async function horasPorSemana(DB, desde) {
 }
 // horas disponíveis num período: pessoas da produção × dias úteis × horas por dia − faltas/atestados/folgas/atrasos, × eficiência (parâmetros da planilha de custos)
 async function capacidade(DB, de, ate) {
-  const [P, pes, fer, pres] = await Promise.all([all(DB, 'select k, v from custo_param').catch(() => []), one(DB, 'select count(*) n from funcionario where ativo=1 and setor_id is not null'),
+  const [P, pes, fer, pres] = await Promise.all([all(DB, 'select k, v from custo_param').catch(() => []), one(DB, 'select count(*) n from funcionario f join setor s on s.id=f.setor_id where f.ativo=1 and coalesce(s.producao,1)=1'),
     all(DB, 'select data from feriado'), all(DB, 'select status, minutos from presenca where data between ? and ? and status is not null', de, ate)]);
   const prm = Object.fromEntries(P.map(x => [x.k, x.v])), hd = prm.horas_dia || 8, ef = prm.eficiencia || 0.8, F = new Set(fer.map(f => f.data)), lim = ate < hojeManaus() ? ate : hojeManaus();
   let dias = 0; for (let d = new Date(de + 'T12:00:00Z'); dIso(d) <= lim; d.setUTCDate(d.getUTCDate() + 1)) if (util(d, F)) dias++;
   const faltas_h = pres.reduce((s, r) => s + (['falta_injustificada', 'falta_justificada', 'atestado', 'folga'].includes(r.status) ? hd : r.status === 'atraso' ? (r.minutos || 0) / 60 : 0), 0);
   const pessoas = pes ? pes.n : 0;
-  const [ps, fs] = await Promise.all([all(DB, 'select s.id, s.nome, count(*) n from funcionario f join setor s on s.id=f.setor_id where f.ativo=1 group by s.id'),
+  const [ps, fs] = await Promise.all([all(DB, 'select s.id, s.nome, count(*) n from funcionario f join setor s on s.id=f.setor_id where f.ativo=1 and coalesce(s.producao,1)=1 group by s.id'),
     all(DB, "select f.setor_id, p.status, p.minutos from presenca p join funcionario f on f.id=p.funcionario_id where p.data between ? and ? and p.status is not null", de, ate)]).catch(() => [[], []]);
   const por_setor = ps.map(s => { const fh = fs.filter(r => r.setor_id === s.id).reduce((a, r) => a + (['falta_injustificada', 'falta_justificada', 'atestado', 'folga'].includes(r.status) ? hd : r.status === 'atraso' ? (r.minutos || 0) / 60 : 0), 0);
     return { setor_id: s.id, setor: s.nome, pessoas: s.n, horas_disp: Math.round(Math.max(0, s.n * dias * hd - fh) * ef * 10) / 10 }; });
