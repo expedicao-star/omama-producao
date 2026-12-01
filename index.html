@@ -732,7 +732,7 @@ function comPedidos(d,P){
   const card=p=>{ const [e,t]=String(p.env_total||'0/0').split('/').map(Number); const pc=t?Math.round(e/t*100):0;
     const pz=p.prazo_combinado||p.prazo_padrao, dd=pz?diasAte(pz):null, corre=aberto(p)&&p.status!=='Transportadora';
     const pzTxt=pz?(corre&&dd!==null?`<b class="${dd<0?'bad':dd<=7?'midc':''}">${dd<0?Math.abs(dd)+' dias atrasado':dd===0?'vence hoje':dd+' dias'}</b> · ${brData(pz)}${p.prazo_combinado?' <span class="mut">(comercial)</span>':''}`:brData(pz)):'<span class="mut">sem prazo</span>';
-    const info=[['Prazo',pzTxt], p.coleta?['Coleta',brData(p.coleta)]:null, p.data_pagamento?['Pago em',brData(p.data_pagamento)]:null, p.posicao&&corre?['Fila','<b>'+p.posicao+'º</b>']:null].filter(Boolean);
+    const info=[['Prazo',pzTxt], p.coleta?['Coleta',brData(p.coleta)]:null, p.data_pagamento?['Pago em',brData(p.data_pagamento)]:null, p.nfs?['NF',esc(p.nfs)]:null, p.posicao&&corre?['Fila','<b>'+p.posicao+'º</b>']:null].filter(Boolean);
     return `<div class="pcard ${corre&&dd!==null&&dd<0?'late':''}">
       <div class="row" style="justify-content:space-between;align-items:flex-start;flex-wrap:nowrap;gap:8px"><div style="min-width:0"><span class="link pcn" data-aped="${esc(p.numero)}">Pedido ${esc(p.numero)}</span>${tipoTag(p.tipo)}${p.prioridade===1&&corre?' <span class="tag" style="background:var(--amb);color:#fff">P1</span>':''}
         <div class="pcc" title="${esc(p.cliente||'')}">${esc(curto(p.cliente))}</div></div>
