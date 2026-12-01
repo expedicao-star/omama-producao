@@ -924,6 +924,17 @@ const app = {
         });
         return json(req, { mes, de, ate: fim, inicio: b0.inicio, tolerancia: b0.tol, pessoas });
       }
+      if (p === '/api/ponto/fotos') { // conferir as fotos das batidas do mês (as imagens vêm uma a uma por /foto/:id)
+        const mes = /^\d{4}-\d{2}$/.test(q('mes') || '') ? q('mes') : hojeManaus().slice(0, 7), fid = Number(q('funcionario_id')) || null;
+        const rs = await all(DB, `select p.id, p.funcionario_id, f.nome, coalesce(f.ponto_livre,0) livre, p.data, p.hora, p.origem, p.obs, p.anulado, p.anulado_obs, p.usuario_nome,
+            exists (select 1 from ponto_foto x where x.ponto_id=p.id) tem_foto from ponto p join funcionario f on f.id=p.funcionario_id
+          where p.data between ? and ?${fid ? ' and p.funcionario_id=' + fid : ''} order by p.data desc, f.nome, p.hora`, mes + '-01', mes + '-31');
+        const cont = {}, out = [];
+        for (const r of [...rs].sort((a, b) => a.hora < b.hora ? -1 : 1)) { const k = r.funcionario_id + '|' + r.data; const i = cont[k] || 0;
+          r.tipo = r.anulado ? 'anulada' : rotuloBatida(i, r.livre); if (!r.anulado) cont[k] = i + 1; }
+        for (const r of rs) out.push({ id: r.id, funcionario_id: r.funcionario_id, nome: r.nome, data: r.data, hora: hhmm(minManaus(r.hora)), tipo: r.tipo, origem: r.origem, obs: r.obs, anulado: r.anulado, anulado_obs: r.anulado_obs, por: r.usuario_nome, foto: !!r.tem_foto });
+        return json(req, out);
+      }
       if ((m = p.match(/^\/api\/ponto\/foto\/(\d+)$/))) {
         const r = await one(DB, 'select foto from ponto_foto where ponto_id=?', Number(m[1]));
         return json(req, { foto: r ? r.foto : null });
