@@ -2172,7 +2172,8 @@ function ptAjuste(p, data, depois){
 }
 async function ptDia(){
   S.pdia=S.pdia||hojeISO();
-  $('#pc').innerHTML=`<div class="row"><input type="date" id="pd" value="${S.pdia}"><button class="btn sec sm" id="phj">Hoje</button><span class="mut" id="pjr"></span></div><div id="pl" class="vazio">Carregando…</div>`;
+  $('#pc').innerHTML=`<div class="row"><input type="date" id="pd" value="${S.pdia}"><button class="btn sec sm" id="phj">Hoje</button><span class="mut" id="pjr" style="flex:1"></span><button class="btn sm" id="psa">⏏ Liberar saída antecipada</button></div><div id="pl" class="vazio">Carregando…</div>`;
+  $('#psa').onclick=()=>ptSaidaAntecipada(null,()=>{ S.pdia=hojeISO(); ptDia(); });
   $('#pd').onchange=()=>{ S.pdia=$('#pd').value||hojeISO(); ptDia(); }; $('#phj').onclick=()=>{ S.pdia=hojeISO(); ptDia(); };
   const d=await api('/api/ponto/dia?data='+S.pdia), j=d.jornada;
   $('#pjr').textContent=j&&j.entrada?`Jornada: ${j.entrada}–${j.saida_almoco||''} / ${j.volta_almoco||''}–${j.saida} · tolerância ${d.tolerancia} min`:'Dia sem jornada (folga)';
@@ -2195,10 +2196,12 @@ async function ptDia(){
   $('#pl').querySelectorAll('[data-aj]').forEach(e=>e.onclick=()=>ptAjuste(usa.find(x=>x.id===+e.dataset.aj),S.pdia,ptDia));
 }
 function ptSaidaAntecipada(p, depois){
-  modal(`<h2 style="margin-top:0">Saída antecipada · ${esc(p.nome)}</h2><p class="mut">Gera um código de 6 números que vale só hoje e só uma vez. A pessoa digita no tablet quando for bater a saída (do almoço ou do dia) antes do horário.</p>
+  const lista=B.funcionarios.filter(f=>!f.ponto_livre);
+  modal(`<h2 style="margin-top:0">Saída antecipada${p?' · '+esc(p.nome):''}</h2>${p?'':`<select id="sap" style="width:100%;margin-bottom:8px"><option value="">Quem vai sair antes?</option>${lista.map(f=>`<option value="${f.id}">${esc(f.nome)}</option>`).join('')}</select>`}<p class="mut">Gera um código de 6 números que vale só hoje e só uma vez. A pessoa digita no tablet quando for bater a saída (do almoço ou do dia) antes do horário.</p>
     <input id="sam" placeholder="Motivo (ex.: consulta médica, assinou o papel)" style="width:100%"><div class="row" style="margin-top:12px"><button class="btn" id="sag">Gerar código</button><button class="btn sec" id="sav">Voltar</button></div>`);
   $('#sav').onclick=()=>modal('');
-  $('#sag').onclick=tenta(async()=>{ const r=await api('/api/ponto/codigo',{funcionario_id:p.id,motivo:$('#sam').value.trim()});
+  $('#sag').onclick=tenta(async()=>{ const fid=p?p.id:+$('#sap').value; if(!fid) throw new Error('Escolha a pessoa');
+    const r=await api('/api/ponto/codigo',{funcionario_id:fid,motivo:$('#sam').value.trim()});
     modal(`<h2 style="margin-top:0">Código de ${esc(r.nome)}</h2><div style="font-size:56px;font-weight:800;letter-spacing:.15em;text-align:center;margin:16px 0">${r.codigo}</div>
       <p class="mut" style="text-align:center">Vale só hoje (${brData(r.data)}) e só uma vez. Passe para a pessoa; ele não aparece de novo.</p><div class="row" style="justify-content:center"><button class="btn" id="sok">Feito</button></div>`);
     $('#sok').onclick=()=>{ modal(''); depois(); }; });
