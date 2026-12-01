@@ -177,7 +177,8 @@ const PONTO_DDL = ["create table if not exists ponto (id integer primary key, fu
   "delete from ponto_foto where not exists (select 1 from migracao where nome='zera_ponto4')", "delete from ponto where not exists (select 1 from migracao where nome='zera_ponto4')", "delete from ponto_codigo where not exists (select 1 from migracao where nome='zera_ponto4')", "delete from presenca where auto=1 and not exists (select 1 from migracao where nome='zera_ponto4')", "delete from ponto_param where k='fechado_ate' and not exists (select 1 from migracao where nome='zera_ponto4')",
   "insert or ignore into migracao values('zera_ponto4')",
   "delete from ponto_foto where not exists (select 1 from migracao where nome='zera_ponto5')", "delete from ponto where not exists (select 1 from migracao where nome='zera_ponto5')", "delete from ponto_codigo where not exists (select 1 from migracao where nome='zera_ponto5')", "delete from presenca where auto=1 and not exists (select 1 from migracao where nome='zera_ponto5')", "delete from ponto_param where k='fechado_ate' and not exists (select 1 from migracao where nome='zera_ponto5')",
-  "insert or ignore into migracao values('zera_ponto5')"];
+  "insert or ignore into migracao values('zera_ponto5')",
+  "create table if not exists ponto_voz (chave text primary key, audio text, criado_em text default (datetime('now')))"];
 // reconhecimento facial: descritor de 128 números (face-api no tablet); o servidor confere a distância com os rostos cadastrados
 const USA_PONTO = "(f.pin_hash is not null or exists (select 1 from ponto_rosto r where r.funcionario_id=f.id))";
 const LIMIAR_ROSTO = 0.5;
@@ -186,6 +187,9 @@ const distRosto = (a, b) => { let s = 0; for (let i = 0; i < 128; i++) { const t
 const ROTULO_BATIDA = ['Entrada', 'Saída almoço', 'Volta almoço', 'Saída'];
 // ponto livre (ex.: administrativo): só entrada e saída, conta as horas, sem jornada, falta ou atraso
 const rotuloBatida = (i, livre) => livre ? (i % 2 ? 'Saída' : 'Entrada') : ROTULO_BATIDA[i] || (i % 2 ? 'Saída extra' : 'Entrada extra');
+// voz do ElevenLabs (chave no Cloudflare: secret ELEVENLABS_API_KEY; a voz se troca em Ponto → Configurar)
+const VOZ_PADRAO = 'EXAVITQu4vr4xnSDxMaL'; // Sarah (feminina, pronta do ElevenLabs)
+const VOZ_FRASE = { dia: 'Bom dia', tarde: 'Boa tarde', noite: 'Boa noite', almoco: 'Bom almoço', trabalho: 'Bom trabalho', descanso: 'Bom descanso' };
 const pinHash = (id, pin) => sha256('omama-ponto:' + id + ':' + pin);
 const codHash = (id, data, cod) => sha256('omama-saida:' + id + ':' + data + ':' + cod);
 const hm = s => { if (!s) return null; const [h, m] = String(s).split(':').map(Number); return h * 60 + (m || 0); };
@@ -366,7 +370,7 @@ const loginOk = l => /^[a-z0-9._-]{3,30}$/.test(l);
 // permissões: quais telas o usuário usa. Leitura é livre (as telas compartilham dados); gravar e ver dados de pessoas pede a tela.
 const TELAS = ['painel', 'fila', 'ops', 'ped', 'exp', 'pcp', 'estoque', 'ent', 'inv', 'defeitos', 'itens', 'func', 'assid', 'rel', 'efic', 'qual', 'sem', 'fin', 'com', 'ponto', 'pontoadm'];
 const PERM = [
-  [/^\/api\/ponto\/fora/, null, ['ponto', 'fila', 'assid', 'ops']], [/^\/api\/ponto\/(bater|quadro|rostos)/, null, ['ponto']], [/^\/api\/ponto/, null, ['pontoadm']], // ponto só pra quem foi liberado (01/12)
+  [/^\/api\/ponto\/fora/, null, ['ponto', 'fila', 'assid', 'ops']], [/^\/api\/ponto\/(bater|quadro|rostos|voz$)/, null, ['ponto']], [/^\/api\/ponto/, null, ['pontoadm']], // ponto só pra quem foi liberado (01/12)
   [/^\/api\/presenca/, null, ['assid', 'sem']], [/^\/api\/relatorio/, null, ['rel', 'sem']], [/^\/api\/eficiencia/, null, ['efic', 'rel', 'painel']], [/^\/api\/metas/, 'POST', ['efic']], [/^\/api\/semana/, null, ['sem']], [/^\/api\/painel/, null, ['painel', 'sem']], [/^\/api\/mapa/, null, ['painel', 'ops', 'fila', 'sem']],
   [/^\/api\/operacoes\/\d+\/(tempo|revisado)$/, 'POST', ['ops']], [/^\/api\/apontamentos-estranhos/, null, ['rel', 'ops', 'sem']], [/^\/api\/custos\/param/, 'POST', ['admin']], [/^\/api\/custos/, null, ['rel', 'sem', 'painel']], [/^\/api\/operacoes\//, 'POST', ['fila', 'ops']], [/^\/api\/ops/, 'POST', ['ops', 'ped', 'pcp']],
   [/^\/api\/pedidos\/[^/]+\/envio/, 'POST', ['exp']], [/^\/api\/pedido-itens\/\d+\/exp/, 'POST', ['exp']], [/^\/api\/pedido-itens\/\d+\/etapa/, 'POST', ['exp', 'com', 'ped']], [/^\/api\/pedidos/, 'POST', ['ped', 'com']], [/^\/api\/clientes/, 'POST', ['ped', 'fin']], [/^\/api\/itens\/\d+\/fiscal/, 'POST', ['itens']],
@@ -868,7 +872,7 @@ const app = {
         if (st.length) await DB.batch(st);
         const b = await pontoBase(DB), j = b.jor[dowDe(hoje)], m = minManaus(now);
         const atraso = ant.length === 0 && !f.ponto_livre && j && j.entrada && !b.fer.has(hoje) ? Math.max(0, Math.round(m - hm(j.entrada))) : 0;
-        return json(req, { ok: true, nome: f.nome, tipo, hora: hhmm(m), atraso: atraso > b.tol ? atraso : 0, pausou, sem_foto: !foto, antecipada: !!antecipada });
+        return json(req, { ok: true, funcionario_id: f.id, nome: f.nome, tipo, hora: hhmm(m), atraso: atraso > b.tol ? atraso : 0, pausou, sem_foto: !foto, antecipada: !!antecipada });
       }
       if (p === '/api/ponto/codigo' && req.method === 'POST') { // código de saída antecipada: 6 números, só hoje, uso único
         const f = await one(DB, 'select * from funcionario where id=?', Number(body.funcionario_id)); if (!f) return json(req, { erro: 'Pessoa não encontrada' }, 400);
@@ -926,6 +930,33 @@ const app = {
         });
         return json(req, { mes, de, ate: fim, inicio: b0.inicio, tolerancia: b0.tol, pessoas });
       }
+      if (p === '/api/ponto/voz' || p === '/api/ponto/voz/gerar') { // voz do ElevenLabs ao bater ("Bom dia, Fulano"); cada frase é gerada uma vez e fica guardada
+        const vozId = ((await one(DB, "select v from ponto_param where k='voz_id'")) || {}).v || VOZ_PADRAO;
+        const gerar = async (nome, s) => { const txt = VOZ_FRASE[s] + ', ' + nome + '!', chave = vozId + '|' + txt;
+          const c = await one(DB, 'select audio from ponto_voz where chave=?', chave); if (c) return c.audio;
+          if (!env.ELEVENLABS_API_KEY) return null;
+          const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(vozId)}?output_format=mp3_44100_64`, { method: 'POST',
+            headers: { 'xi-api-key': env.ELEVENLABS_API_KEY, 'Content-Type': 'application/json', Accept: 'audio/mpeg' },
+            body: JSON.stringify({ text: txt, model_id: 'eleven_multilingual_v2', language_code: 'pt' }) });
+          if (!r.ok) throw new Error('ElevenLabs: ' + r.status + ' ' + (await r.text()).slice(0, 200));
+          const u8 = new Uint8Array(await r.arrayBuffer()); let bin = ''; for (let i = 0; i < u8.length; i += 0x8000) bin += String.fromCharCode(...u8.subarray(i, i + 0x8000));
+          const audio = 'data:audio/mpeg;base64,' + btoa(bin);
+          await DB.prepare('insert or replace into ponto_voz(chave, audio) values(?, ?)').bind(chave, audio).run(); return audio; };
+        const primeiro = n => String(n || '').trim().split(/\s+/)[0];
+        if (p === '/api/ponto/voz') {
+          const f = await one(DB, 'select nome from funcionario where id=?', Number(q('f')) || 0), s = q('s');
+          if (!f || !VOZ_FRASE[s]) return json(req, { erro: 'Frase inválida' }, 400);
+          try { const audio = await gerar(primeiro(f.nome), s); return audio ? json(req, { audio }) : json(req, { erro: 'Sem chave do ElevenLabs' }, 404); }
+          catch (e) { return json(req, { erro: e.message }, 502); }
+        }
+        // gerar de uma vez (Configurar): vai de 8 em 8 por causa do limite de chamadas do Cloudflare
+        if (!env.ELEVENLABS_API_KEY) return json(req, { erro: 'Falta a chave ELEVENLABS_API_KEY no Cloudflare' }, 400);
+        const nomes = [...new Set((await all(DB, 'select nome from funcionario where ativo=1')).map(f => primeiro(f.nome)).filter(Boolean))];
+        const todos = nomes.flatMap(n => Object.keys(VOZ_FRASE).map(s => [n, s, vozId + '|' + VOZ_FRASE[s] + ', ' + n + '!']));
+        const tem = new Set((await all(DB, 'select chave from ponto_voz')).map(r => r.chave)), faltam = todos.filter(x => !tem.has(x[2]));
+        try { for (const [n, s] of faltam.slice(0, 8)) await gerar(n, s); } catch (e) { return json(req, { erro: e.message }, 502); }
+        return json(req, { total: todos.length, faltam: Math.max(0, faltam.length - 8) });
+      }
       if (p === '/api/ponto/fotos') { // conferir as fotos das batidas do mês (as imagens vêm uma a uma por /foto/:id)
         const mes = /^\d{4}-\d{2}$/.test(q('mes') || '') ? q('mes') : hojeManaus().slice(0, 7), fid = Number(q('funcionario_id')) || null;
         const rs = await all(DB, `select p.id, p.funcionario_id, f.nome, coalesce(f.ponto_livre,0) livre, p.data, p.hora, p.origem, p.obs, p.anulado, p.anulado_obs, p.usuario_nome,
@@ -969,7 +1000,8 @@ const app = {
       }
       if (p === '/api/ponto/config' && req.method === 'GET') {
         const [b, fs] = await Promise.all([pontoBase(DB), all(DB, 'select f.id, f.nome, s.nome setor, f.pin_hash is not null tem_pin, (select count(*) from ponto_rosto r where r.funcionario_id=f.id) rostos from funcionario f left join setor s on s.id=f.setor_id where f.ativo=1 order by s.id, f.nome')]);
-        return json(req, { jornada: [0, 1, 2, 3, 4, 5, 6].map(d => b.jor[d] || { dia: d }), tolerancia: b.tol, trava: b.trava, inicio: b.inicio, pessoas: fs.map(f => ({ ...f, tem_pin: !!f.tem_pin, tem_rosto: f.rostos > 0 })) });
+        const vz = await one(DB, "select v from ponto_param where k='voz_id'");
+        return json(req, { voz_id: (vz && vz.v) || VOZ_PADRAO, voz_chave: !!env.ELEVENLABS_API_KEY, jornada: [0, 1, 2, 3, 4, 5, 6].map(d => b.jor[d] || { dia: d }), tolerancia: b.tol, trava: b.trava, inicio: b.inicio, pessoas: fs.map(f => ({ ...f, tem_pin: !!f.tem_pin, tem_rosto: f.rostos > 0 })) });
       }
       if (p === '/api/ponto/config' && req.method === 'POST') {
         const ok = s => !s || /^\d{2}:\d{2}$/.test(s), st = [];
@@ -979,6 +1011,7 @@ const app = {
           st.push(DB.prepare('insert or replace into ponto_jornada(dia, entrada, saida_almoco, volta_almoco, saida) values(?,?,?,?,?)').bind(Number(j.dia), ...(v[0] ? v : [null, null, null, null])));
         }
         if (body.tolerancia !== undefined) st.push(DB.prepare("insert or replace into ponto_param values('tolerancia', ?)").bind(String(Math.max(0, Math.min(60, Number(body.tolerancia) || 0)))));
+        if (body.voz_id !== undefined && /^[A-Za-z0-9]{10,40}$/.test(String(body.voz_id).trim())) st.push(DB.prepare("insert or replace into ponto_param values('voz_id', ?)").bind(String(body.voz_id).trim()));
         if (body.trava !== undefined) st.push(DB.prepare("insert or replace into ponto_param values('trava', ?)").bind(body.trava ? '1' : '0'));
         if (body.inicio && /^\d{4}-\d{2}-\d{2}$/.test(body.inicio)) st.push(DB.prepare("insert or replace into ponto_param values('inicio', ?)").bind(body.inicio), DB.prepare("delete from ponto_param where k='fechado_ate'"));
         if (st.length) await DB.batch(st);
