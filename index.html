@@ -2144,9 +2144,11 @@ function ptSaudacaoK(tipo){ const h=new Date().getHours(), t=String(tipo||'');
 function ptSaudacao(tipo, nome){ return PT_FRASE[ptSaudacaoK(tipo)]+', '+(String(nome||'').trim().split(/\s+/)[0]||''); }
 // voz do ElevenLabs (gerada no servidor e guardada); se não vier em 3 s, fala com a voz do tablet
 const PT_AUDIO={};
+// toca os pedaços em sequência ("Bom dia," + "Gizele!")
+async function ptTocar(partes){ for(const src of partes){ const au=new Audio(src); await new Promise((ok,erro)=>{ au.onended=ok; au.onerror=erro; au.play().catch(erro); }); } }
 async function ptVoz(fid, tipo, nome){ if(!ptVozOn()) return; const k=ptSaudacaoK(tipo), ch=fid+'|'+k;
-  try{ let a=PT_AUDIO[ch]; if(!a){ const r=await Promise.race([api(`/api/ponto/voz?f=${fid}&s=${k}`),new Promise((_,n)=>setTimeout(()=>n(new Error('demorou')),3000))]); a=PT_AUDIO[ch]=r.audio; }
-    try{ speechSynthesis.cancel(); }catch(e){} await new Audio(a).play(); }
+  try{ let a=PT_AUDIO[ch]; if(!a){ const r=await Promise.race([api(`/api/ponto/voz?f=${fid}&s=${k}`),new Promise((_,n)=>setTimeout(()=>n(new Error('demorou')),3000))]); a=PT_AUDIO[ch]=r.partes; }
+    try{ speechSynthesis.cancel(); }catch(e){} await ptTocar(a); }
   catch(e){ ptFalar(ptSaudacao(tipo,nome)); } }
 try{ window.speechSynthesis&&speechSynthesis.getVoices(); }catch(e){}
 // tela de sucesso da batida
@@ -2345,7 +2347,7 @@ async function ptConfig(){
       <label>Ponto começou em <input type="date" id="cini" value="${c.inicio}"></label></div>
     <label class="row" style="margin-top:10px;gap:6px"><input type="checkbox" id="ctr" ${c.trava?'checked':''}> <b>Trava na produção:</b> quem usa o ponto só inicia etapa se estiver com o ponto batido (não deixa iniciar antes da entrada nem enquanto não bater a volta do almoço)</label>
     <div class="row" style="margin-top:12px"><button class="btn" id="csv">Salvar</button></div></div>
-    <h2>Voz ao bater</h2><div class="card"><p class="mut">"Bom dia, Fulano", "Bom almoço", "Bom trabalho", "Bom descanso" com voz do ElevenLabs. Cada frase é gerada uma vez e fica guardada. Sem a chave, o tablet usa a voz dele.</p>
+    <h2>Voz ao bater</h2><div class="card"><p class="mut">"Bom dia, Fulano", "Bom almoço", "Bom trabalho", "Bom descanso" com voz do ElevenLabs. A saudação e o nome são gravados separados (gasta pouco crédito: uns 10 por nome) e ficam guardados. Sem a chave, o tablet usa a voz dele.</p>
       <p>${c.voz_chave?'<span class="tag t-produzindo">chave do ElevenLabs ✓</span>':'<span class="tag t-pendente">falta a chave ELEVENLABS_API_KEY no Cloudflare</span>'}</p>
       <div class="row"><label>Voice ID <input id="cvz" value="${esc(c.voz_id||'')}" style="width:240px"></label><button class="btn sec" id="cvs">Salvar voz</button><button class="btn sec" id="cvt" ${c.voz_chave?'':'disabled'}>▶ Testar</button><button class="btn" id="cvg" ${c.voz_chave?'':'disabled'}>Gerar todas as falas</button><span class="mut" id="cvm"></span></div>
       <p class="mut" style="margin-bottom:0">Pra trocar a voz: no ElevenLabs, abra a voz (Voices / Voice Library), copie o "Voice ID" e cole aqui. Depois clique em Gerar todas as falas.</p></div>
@@ -2362,8 +2364,8 @@ async function ptConfig(){
     $('#npin').focus(); $('#nv').onclick=()=>modal('');
     $('#nok').onclick=tenta(async()=>{ await api('/api/ponto/pin',{funcionario_id:p.id,pin:$('#npin').value.trim()}); toast('PIN salvo'); modal(''); ptConfig(); }); });
   $('#cvs').onclick=tenta(async()=>{ await api('/api/ponto/config',{voz_id:$('#cvz').value.trim()}); toast('Voz salva'); ptConfig(); });
-  $('#cvt').onclick=tenta(async()=>{ const p=c.pessoas[0]; if(!p) return; const k=ptSaudacaoK('Entrada'); $('#cvm').textContent='Gerando…'; const r=await api(`/api/ponto/voz?f=${p.id}&s=${k}`); $('#cvm').textContent=''; await new Audio(r.audio).play(); });
-  $('#cvg').onclick=tenta(async()=>{ $('#cvg').disabled=true; let r; do{ r=await api('/api/ponto/voz/gerar',{}); $('#cvm').textContent=`${r.total-r.faltam} de ${r.total} falas prontas`; }while(r.faltam>0); toast('Falas prontas'); $('#cvg').disabled=false; });
+  $('#cvt').onclick=tenta(async()=>{ const p=c.pessoas[0]; if(!p) return; const k=ptSaudacaoK('Entrada'); $('#cvm').textContent='Gerando…'; const r=await api(`/api/ponto/voz?f=${p.id}&s=${k}`); $('#cvm').textContent=''; await ptTocar(r.partes); });
+  $('#cvg').onclick=tenta(async()=>{ $('#cvg').disabled=true; let r; do{ r=await api('/api/ponto/voz/gerar',{}); $('#cvm').textContent=`${r.total-r.faltam} de ${r.total} áudios prontos`; }while(r.faltam>0); toast('Falas prontas'); $('#cvg').disabled=false; });
   $('#pc').querySelectorAll('[data-ros]').forEach(b=>b.onclick=()=>ptCadRosto(c.pessoas.find(x=>x.id===+b.dataset.ros),ptConfig));
   $('#pc').querySelectorAll('[data-rx]').forEach(b=>b.onclick=tenta(async()=>{ const p=c.pessoas.find(x=>x.id===+b.dataset.rx); if(!confirm(`Apagar o rosto de ${p.nome}?`)) return; await api('/api/ponto/rosto',{funcionario_id:p.id,apagar:true}); toast('Rosto apagado'); ptConfig(); }));
   $('#pc').querySelectorAll('[data-rm]').forEach(b=>b.onclick=tenta(async()=>{ const p=c.pessoas.find(x=>x.id===+b.dataset.rm); if(!confirm(`Apagar o PIN de ${p.nome}? As batidas antigas ficam guardadas.`)) return; await api('/api/ponto/pin',{funcionario_id:p.id,pin:''}); toast('Feito'); ptConfig(); }));
