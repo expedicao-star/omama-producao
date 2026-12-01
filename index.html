@@ -126,7 +126,7 @@ async function api(path, body){
   const r = await fetch(API()+path, body===undefined?{headers:{'X-Token':ls.get('token')||''}}:{method:'POST',headers:{'Content-Type':'application/json','X-Token':ls.get('token')||''},body:JSON.stringify(body)});
   const j = await r.json().catch(()=>({erro:'Resposta inválida do servidor'}));
   if (r.status===401){ ls.del('token'); telaLogin('Entre de novo com seu usuário e senha'); throw new Error('401'); }
-  if (!r.ok) throw new Error(j.erro||'Erro');
+  if (!r.ok){ const er=new Error(j.erro||'Erro'); er.dados=j; throw er; }
   return j;
 }
 const tenta = fn => async (...a) => { try { await fn(...a); } catch(e){ if(e.message!=='401') toast(e.message,1); } };
@@ -2040,6 +2040,29 @@ async function tPonto(){
     PT_LOOP=setTimeout(passo,120); };
   msg('Olhe para a câmera'); passo();
 }
+// tela de sucesso da batida
+function ptSucesso(r, depois, ms=3000){
+  modal(`<div class="pok"><div class="pokv">✓</div><div style="font-size:30px;font-weight:800">${esc(r.tipo)} ${esc(r.hora)}</div><div style="font-size:22px">${esc(r.nome)}</div>
+    ${r.antecipada?'<p class="midc" style="font-size:18px;font-weight:700">Saída antecipada (código usado)</p>':''}${r.atraso?`<p class="midc" style="font-size:18px;font-weight:700">Atraso de ${r.atraso} min</p>`:''}${r.pausou.length?`<p class="mut" style="font-size:16px">Pausado: ${r.pausou.map(esc).join(', ')}</p>`:''}</div>`);
+  setTimeout(()=>{ if($('.pok')) modal(''); depois(); },ms);
+}
+// saída antes do horário: pede o código de saída antecipada (gerado pelo administrador, uso único)
+function ptCodigo(p, dados, enviar, depois){
+  let cod='', enviando=false, t=setTimeout(()=>{ modal(''); depois(false); },60000);
+  modal(`<div class="row" style="justify-content:space-between"><h2 style="margin:0">${esc(p.nome)}</h2><button class="btn sec sm" id="kx">Cancelar</button></div>
+    <p style="font-size:18px;margin:6px 0 4px"><b>${esc(dados.tipo||'Saída')}</b> só a partir das <b>${esc(dados.a_partir||'')}</b>.</p>
+    <p class="mut" style="font-size:15px;margin:0 0 8px">Para sair antes, digite o código de saída antecipada que o administrador te deu.</p>
+    <div id="kdots" class="pdots"></div><div class="pkey">${[1,2,3,4,5,6,7,8,9,'⌫',0,'✓'].map(k=>`<button data-k="${k}" class="${k==='✓'?'ok':''}">${k}</button>`).join('')}</div>`);
+  $('#mbg').onclick=null; $('#kx').onclick=()=>{ clearTimeout(t); modal(''); depois(false); };
+  const dots=()=>$('#kdots').innerHTML=cod?cod.split('').join(' '):'<span class="mut">Código de 6 números</span>'; dots();
+  $('#modal').querySelectorAll('[data-k]').forEach(b=>b.onclick=async()=>{ const k=b.dataset.k;
+    if(k==='⌫'){ cod=cod.slice(0,-1); return dots(); }
+    if(k!=='✓'){ if(cod.length<6) cod+=k; return dots(); }
+    if(enviando) return; if(cod.length!==6) return toast('O código tem 6 números',1);
+    enviando=true;
+    try{ const r=await enviar(cod); clearTimeout(t); ptSucesso(r,()=>depois(true)); }
+    catch(e){ enviando=false; cod=''; dots(); if(e.message!=='401') toast(e.message,1); } });
+}
 function ptConfirmaRosto(p, descritor, video, depois){
   let n=3, t=null, foi=false; const foto=fotoDe(video);
   modal(`<div class="pok"><div style="font-size:34px;font-weight:800">${esc(p.nome)}</div><p style="font-size:20px;margin:6px 0 18px">Vai bater: <b>${esc(p.proxima)}</b></p>
@@ -2047,11 +2070,9 @@ function ptConfirmaRosto(p, descritor, video, depois){
   $('#mbg').onclick=null;
   const fim=ok=>{ clearInterval(t); depois(ok); };
   const bater=async()=>{ if(foi) return; foi=true; clearInterval(t);
-    try{ const r=await api('/api/ponto/bater',{funcionario_id:p.id,descritor,foto});
-      modal(`<div class="pok"><div class="pokv">✓</div><div style="font-size:30px;font-weight:800">${esc(r.tipo)} ${esc(r.hora)}</div><div style="font-size:22px">${esc(r.nome)}</div>
-        ${r.atraso?`<p class="midc" style="font-size:18px;font-weight:700">Atraso de ${r.atraso} min</p>`:''}${r.pausou.length?`<p class="mut" style="font-size:16px">Pausado: ${r.pausou.map(esc).join(', ')}</p>`:''}</div>`);
-      setTimeout(()=>{ if($('.pok')) modal(''); fim(true); },3000);
-    }catch(e){ modal(''); if(e.message!=='401') toast(e.message,1); fim(false); } };
+    try{ const r=await api('/api/ponto/bater',{funcionario_id:p.id,descritor,foto}); ptSucesso(r,()=>fim(true));
+    }catch(e){ if(e.dados&&e.dados.precisa_codigo){ ptCodigo(p,e.dados,codigo=>api('/api/ponto/bater',{funcionario_id:p.id,descritor,foto,codigo}),fim); return; }
+      modal(''); if(e.message!=='401') toast(e.message,1); fim(false); } };
   $('#rok').onclick=bater; $('#rno').onclick=()=>{ clearInterval(t); modal(''); setTimeout(()=>fim(false),2500); };
   t=setInterval(()=>{ n--; if($('#rn')) $('#rn').textContent=n; if(n<=0) bater(); },1000);
 }
@@ -2069,11 +2090,10 @@ async function ptBater(p, depois){
     if(k!=='✓'){ if(pin.length<6) pin+=k; return dots(); }
     if(enviando) return; if(pin.length<4) return toast('O PIN tem pelo menos 4 números',1);
     enviando=true;
-    try{ const r=await api('/api/ponto/bater',{funcionario_id:p.id,pin,foto:fotoDe($('#pfv'))});
-      modal(`<div class="pok"><div class="pokv">✓</div><div style="font-size:30px;font-weight:800">${esc(r.tipo)} ${esc(r.hora)}</div><div style="font-size:22px">${esc(r.nome)}</div>
-        ${r.atraso?`<p class="midc" style="font-size:18px;font-weight:700">Atraso de ${r.atraso} min</p>`:''}${r.pausou.length?`<p class="mut" style="font-size:16px">Pausado: ${r.pausou.map(esc).join(', ')}</p>`:''}${r.sem_foto?'<p class="mut">Sem foto</p>':''}</div>`);
-      setTimeout(()=>{ if($('.pok')) modal(''); depois(); },3500);
-    }catch(e){ enviando=false; pin=''; dots(); if(e.message!=='401') toast(e.message,1); } });
+    const foto=fotoDe($('#pfv'));
+    try{ const r=await api('/api/ponto/bater',{funcionario_id:p.id,pin,foto}); ptSucesso(r,depois,3500);
+    }catch(e){ if(e.dados&&e.dados.precisa_codigo){ const pn=pin; ptCodigo(p,e.dados,codigo=>api('/api/ponto/bater',{funcionario_id:p.id,pin:pn,foto,codigo}),()=>depois()); return; }
+      enviando=false; pin=''; dots(); if(e.message!=='401') toast(e.message,1); } });
 }
 // cadastro do rosto (Configurar): 5 leituras com a pessoa de frente
 async function ptCadRosto(p, depois){
@@ -2138,11 +2158,22 @@ async function ptDia(){
     ${usa.map(p=>{ const [s,c]=sit(p); return `<tr><td><b>${esc(p.nome)}</b> <span class="mut">${esc(p.livre?'ponto livre':p.setor||'')}</span></td><td><span class="tag" style="${c==='ok'?'background:#dcf3e4;color:#2f9e5b':TAGC[c]||''}">${s}</span></td>
       <td>${p.batidas.map(b=>ptBat(b,1)).join(' ')||'<span class="mut">—</span>'}</td><td class="n">${p.batidas.length?ptHoras(p.trabalhado):''}</td>
       <td class="n ${p.atraso>d.tolerancia?'midc':''}">${p.atraso>d.tolerancia?p.atraso+' min':''}</td><td class="n ${p.saldo<0?'bad':p.saldo>0?'ok':''}">${p.hoje||p.livre||!p.util&&!p.batidas.length?'':ptMin(p.saldo)}</td>
-      <td class="n"><button class="btn sec sm" data-aj="${p.id}">+ Batida</button></td></tr>`; }).join('')}</table>
+      <td class="n" style="white-space:nowrap">${p.hoje&&!p.livre?`<button class="btn sec sm" data-sa="${p.id}">Saída antecipada</button> `:''}<button class="btn sec sm" data-aj="${p.id}">+ Batida</button></td></tr>`; }).join('')}</table>
     <p class="mut">✎ = ajuste lançado à mão · 📷 = tem foto (clique na hora para ver ou anular). Saldo dentro da tolerância conta como zero.</p></div>
-    ${nao.length?`<p class="mut">Não usam o ponto (sem rosto nem PIN): ${nao.map(p=>esc(p.nome)).join(', ')}</p>`:''}`;
+    ${nao.length?`<p class="mut">Não usam o ponto (sem rosto nem PIN): ${nao.map(p=>esc(p.nome)).join(', ')}</p>`:''}<div id="pcods"></div>`;
+  api('/api/ponto/codigos?data='+S.pdia).then(cs=>{ if(!cs.length||!$('#pcods')) return; $('#pcods').innerHTML=`<h2>Códigos de saída antecipada</h2><div class="card"><table><tr><th>Pessoa</th><th>Motivo</th><th>Gerado por</th><th>Situação</th></tr>${cs.map(c=>`<tr><td><b>${esc(c.nome)}</b></td><td>${esc(c.motivo||'')}</td><td class="mut">${esc(c.criado_por||'')} · ${brHora(c.criado_em)}</td><td>${c.usado_em?`<span class="tag t-produzindo">usado ${brHora(c.usado_em)}</span>`:'<span class="tag t-pendente">não usado</span>'}</td></tr>`).join('')}</table></div>`; }).catch(()=>{});
+  $('#pl').querySelectorAll('[data-sa]').forEach(e=>e.onclick=()=>ptSaidaAntecipada(usa.find(x=>x.id===+e.dataset.sa),ptDia));
   $('#pl').querySelectorAll('[data-b]').forEach(e=>e.onclick=()=>{ const p=usa.find(x=>x.batidas.some(b=>b.id===+e.dataset.b)); ptVerBatida(p.batidas.find(b=>b.id===+e.dataset.b),p.nome,ptDia); });
   $('#pl').querySelectorAll('[data-aj]').forEach(e=>e.onclick=()=>ptAjuste(usa.find(x=>x.id===+e.dataset.aj),S.pdia,ptDia));
+}
+function ptSaidaAntecipada(p, depois){
+  modal(`<h2 style="margin-top:0">Saída antecipada · ${esc(p.nome)}</h2><p class="mut">Gera um código de 6 números que vale só hoje e só uma vez. A pessoa digita no tablet quando for bater a saída (do almoço ou do dia) antes do horário.</p>
+    <input id="sam" placeholder="Motivo (ex.: consulta médica, assinou o papel)" style="width:100%"><div class="row" style="margin-top:12px"><button class="btn" id="sag">Gerar código</button><button class="btn sec" id="sav">Voltar</button></div>`);
+  $('#sav').onclick=()=>modal('');
+  $('#sag').onclick=tenta(async()=>{ const r=await api('/api/ponto/codigo',{funcionario_id:p.id,motivo:$('#sam').value.trim()});
+    modal(`<h2 style="margin-top:0">Código de ${esc(r.nome)}</h2><div style="font-size:56px;font-weight:800;letter-spacing:.15em;text-align:center;margin:16px 0">${r.codigo}</div>
+      <p class="mut" style="text-align:center">Vale só hoje (${brData(r.data)}) e só uma vez. Passe para a pessoa; ele não aparece de novo.</p><div class="row" style="justify-content:center"><button class="btn" id="sok">Feito</button></div>`);
+    $('#sok').onclick=()=>{ modal(''); depois(); }; });
 }
 async function ptEspelho(){
   S.pmes=S.pmes||hojeISO().slice(0,7);
@@ -2178,10 +2209,10 @@ async function ptConfig(){
   const nd=['Domingo','Segunda','Terça','Quarta','Quinta','Sexta','Sábado'];
   $('#pc').innerHTML=`<h2>Jornada</h2><div class="card" style="overflow-x:auto"><table><tr><th>Dia</th><th>Entrada</th><th>Saída almoço</th><th>Volta almoço</th><th>Saída</th><th class="n">Horas</th></tr>
     ${[1,2,3,4,5,6,0].map(i=>{ const j=c.jornada[i]||{}; return `<tr data-d="${i}"><td><b>${nd[i]}</b></td>${['entrada','saida_almoco','volta_almoco','saida'].map(k=>`<td><input type="time" data-k="${k}" value="${j[k]||''}"></td>`).join('')}<td class="n mut" data-h></td></tr>`; }).join('')}</table>
-    <p class="mut">Dia sem entrada = não trabalha (sábado e domingo trabalhados viram hora extra). Feriados vêm da tabela de feriados do sistema.</p>
+    <p class="mut">Dia sem entrada = não trabalha (sábado e domingo trabalhados viram hora extra). Feriados vêm da tabela de feriados do sistema. <b>Horários travados:</b> a saída do almoço só pode ser batida a partir da hora de "Saída almoço" e a saída do dia só a partir da hora de "Saída"; antes disso, só com código de saída antecipada (aba Dia). Entrada e volta do almoço: qualquer hora.</p>
     <div class="row"><label>Tolerância por dia <input type="number" id="ctol" min="0" max="60" value="${c.tolerancia}" style="width:70px"> min</label>
       <label>Ponto começou em <input type="date" id="cini" value="${c.inicio}"></label></div>
-    <label class="row" style="margin-top:10px;gap:6px"><input type="checkbox" id="ctr" ${c.trava?'checked':''}> <b>Trava na produção:</b> quem usa o ponto só inicia etapa se estiver com o ponto batido (não deixa iniciar antes da entrada nem no almoço)</label>
+    <label class="row" style="margin-top:10px;gap:6px"><input type="checkbox" id="ctr" ${c.trava?'checked':''}> <b>Trava na produção:</b> quem usa o ponto só inicia etapa se estiver com o ponto batido (não deixa iniciar antes da entrada nem enquanto não bater a volta do almoço)</label>
     <div class="row" style="margin-top:12px"><button class="btn" id="csv">Salvar</button></div></div>
     <h2>Rosto e PIN de cada pessoa</h2><div class="card"><p class="mut">Quem tem rosto cadastrado bate o ponto só olhando para a câmera. O PIN é opcional, de reserva para quando o rosto não for reconhecido. Só quem tem rosto ou PIN usa o ponto (e entra na assiduidade automática).</p><table>
     ${c.pessoas.map(p=>`<tr><td><b>${esc(p.nome)}</b> <span class="mut">${esc(p.setor||'')}</span></td><td>${p.tem_rosto?'<span class="tag t-produzindo">rosto ✓</span>':'<span class="tag t-pendente">sem rosto</span>'} ${p.tem_pin?'<span class="tag t-produzindo">PIN ✓</span>':''}</td><td class="n"><button class="btn sm" data-ros="${p.id}">${p.tem_rosto?'Refazer rosto':'Cadastrar rosto'}</button> ${p.tem_rosto?`<button class="btn sec sm" data-rx="${p.id}">Apagar rosto</button> `:''}<button class="btn sec sm" data-pin="${p.id}">${p.tem_pin?'Trocar PIN':'Definir PIN'}</button>${p.tem_pin?` <button class="btn sec sm" data-rm="${p.id}">Tirar PIN</button>`:''}</td></tr>`).join('')}</table></div>`;
