@@ -848,7 +848,8 @@ const app = {
             antecipada = c;
           } }
         const foto = typeof body.foto === 'string' && body.foto.startsWith('data:image/') && body.foto.length < 400000 ? body.foto : null;
-        const obsB = [dist === null ? null : 'rosto (distância ' + dist.toFixed(2) + ')', antecipada ? 'saída antecipada autorizada por ' + (antecipada.criado_por || '?') + (antecipada.motivo ? ': ' + antecipada.motivo : '') : null].filter(Boolean).join(' · ') || null;
+        const vv = body.vivo && typeof body.vivo === 'object' ? 'vivo ' + Number(body.vivo.real).toFixed(2) + '/' + Number(body.vivo.live).toFixed(2) : null;
+        const obsB = [dist === null ? null : 'rosto (distância ' + dist.toFixed(2) + ')', vv, antecipada ? 'saída antecipada autorizada por ' + (antecipada.criado_por || '?') + (antecipada.motivo ? ': ' + antecipada.motivo : '') : null].filter(Boolean).join(' · ') || null;
         const r = await DB.prepare("insert into ponto(funcionario_id, data, hora, origem, obs, usuario_nome) values(?,?,?,?,?,?)").bind(f.id, hoje, now, metodo, obsB, usuario.nome || usuario.login).run();
         const st = foto ? [DB.prepare('insert into ponto_foto(ponto_id, foto) values(?,?)').bind(r.meta.last_row_id, foto)] : [];
         if (antecipada) st.push(DB.prepare('update ponto_codigo set usado_em=?, ponto_id=? where id=?').bind(now, r.meta.last_row_id, antecipada.id));
