@@ -86,6 +86,15 @@ th{color:var(--mut);font-weight:600;font-size:11px;text-transform:uppercase;lett
 .ped{display:inline-block;background:#efeaff;color:#5b3cc4;border:1px solid #d9ccff;border-radius:8px;padding:1px 7px;font-size:12px;font-weight:700;cursor:pointer}
 .ped.est{background:#f0edf7;color:var(--mut);border-color:var(--line);cursor:default}
 .pd{cursor:pointer;margin-bottom:8px}.pd b{font-size:16px}
+.ptopo{display:flex;justify-content:space-between;align-items:flex-end;gap:10px}.pclk{font-size:64px;font-weight:800;letter-spacing:.02em;line-height:1;font-variant-numeric:tabular-nums}
+.pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px}.pbt{background:#fff;border:1px solid var(--line);border-left:8px solid var(--line);border-radius:14px;padding:16px 14px;text-align:left;font:inherit;cursor:pointer;color:var(--txt)}
+.pbt b{display:block;font-size:20px}.pbt small{display:block;color:var(--mut);font-size:14px;margin-top:2px}
+.pcam{position:relative;background:#241d33;border-radius:14px;overflow:hidden;aspect-ratio:4/3;max-height:240px;margin:0 auto;display:flex;align-items:center;justify-content:center}.pcam video{width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}.pcam .mut{position:absolute;color:#fff;padding:10px;text-align:center}
+.pdots{text-align:center;font-size:30px;letter-spacing:.3em;min-height:44px;margin:10px 0 6px}.pkey{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.pkey button{font:inherit;font-size:28px;font-weight:800;padding:14px 0;border-radius:14px;border:1px solid var(--line);background:var(--card2);color:var(--txt);cursor:pointer}.pkey button.ok{background:var(--ok);color:#fff;border-color:var(--ok)}
+.pok{text-align:center;padding:30px 10px}.pokv{font-size:80px;color:var(--ok);font-weight:800;line-height:1}
+.pbat{display:inline-block;background:var(--card2);border-radius:8px;padding:2px 7px;margin:1px;font-variant-numeric:tabular-nums;cursor:pointer;font-weight:600}.pbat.anu{text-decoration:line-through;opacity:.5}
+.ptab{width:100%;margin-top:10px;font-size:13px}.ptab td,.ptab th{padding:3px 6px}.pass{justify-content:space-around;margin-top:46px;display:none}.pass div{border-top:1px solid #000;width:240px;text-align:center;padding-top:4px;font-size:12px}
+.pesp{margin-top:12px}@media print{.pesp{break-after:page;border:0;padding:0}.pass{display:flex}}
 </style>
 </head>
 <body>
@@ -107,7 +116,7 @@ const brHora = s => s ? new Date(s.replace(' ','T')+'Z').toLocaleString('pt-BR',
 const dur = m => { m=Math.round(m||0); if(m<60) return m+' min'; const h=Math.floor(m/60); if(h<48) return h+'h'+String(m%60).padStart(2,'0'); return fmt(m/1440,1)+' dias'; };
 const decorrido = o => (o.minutos||0) + (o.status==='produzindo'&&o.inicio_atual ? Math.max(0,(Date.now()-Date.parse(o.inicio_atual.replace(' ','T')+'Z'))/6e4) : 0);
 let B = null; const S = { tab:'fila', setor:3, busca:'', dep:11, per:'semana', dia:null, defHist:false };
-try{ const a=localStorage.getItem('aba'); if(['painel','fila','ops','ped','exp','pcp','itens','estoque','ent','inv','defeitos','func','assid','rel','sem','usu','perm','efic','qual','fin','cli','ins','com','com_acomp','com_est','mapa','apont','custo'].includes(a)) S.tab=a; }catch(e){}
+try{ const a=localStorage.getItem('aba'); if(['painel','fila','ops','ped','exp','pcp','itens','estoque','ent','inv','defeitos','func','assid','rel','sem','usu','perm','efic','qual','fin','cli','ins','com','com_acomp','com_est','mapa','apont','custo','ponto','pontoadm'].includes(a)) S.tab=a; }catch(e){}
 
 function toast(msg, err){ const t=$('#toast'); t.textContent=msg; t.className='toast'+(err?' err':''); t.style.display='block'; clearTimeout(t._t); t._t=setTimeout(()=>t.style.display='none',2800); }
 async function api(path, body){
@@ -156,11 +165,11 @@ async function iniciar(){
   document.body.classList.add('logado'); menu(); render();
 }
 // ===== menu lateral em grupos que abrem e fecham (igual Sensio)
-const MENU=[['Comercial',[['com','◆','Fila de pedidos'],['ped','✉','Pedidos'],['cli','☺','Clientes'],['exp','⇪','Expedição'],['com_acomp','☎','Acompanhamento cliente'],['com_est','▤','Estoque pra venda']]],['Produção',[['painel','◉','Painel'],['mapa','⇢','Mapa da fábrica'],['custo','$','Custo e output'],['fila','⚒','Setores'],['ops','▦','OPs'],['qual','★','Qualidade']]],['Estoque',[['estoque','▤','Estoque'],['ent','⇩','Entrada de madeira'],['inv','☑','Inventário'],['ins','◍','Insumos'],['defeitos','⚠','Defeitos'],['itens','◫','Itens']]],['Pessoas',[['func','☺','Funcionários'],['assid','✓','Assiduidade']]],['Relatórios',[['rel','▮▮','Produção'],['apont','?','Apontamentos estranhos'],['efic','↗','Eficiência'],['sem','▤','Semana']]]];
+const MENU=[['Comercial',[['com','◆','Fila de pedidos'],['ped','✉','Pedidos'],['cli','☺','Clientes'],['exp','⇪','Expedição'],['com_acomp','☎','Acompanhamento cliente'],['com_est','▤','Estoque pra venda']]],['Produção',[['painel','◉','Painel'],['mapa','⇢','Mapa da fábrica'],['custo','$','Custo e output'],['fila','⚒','Setores'],['ops','▦','OPs'],['qual','★','Qualidade']]],['Estoque',[['estoque','▤','Estoque'],['ent','⇩','Entrada de madeira'],['inv','☑','Inventário'],['ins','◍','Insumos'],['defeitos','⚠','Defeitos'],['itens','◫','Itens']]],['Pessoas',[['func','☺','Funcionários'],['ponto','⏱','Relógio de ponto'],['pontoadm','◷','Ponto e banco de horas'],['assid','✓','Assiduidade']]],['Relatórios',[['rel','▮▮','Produção'],['apont','?','Apontamentos estranhos'],['efic','↗','Eficiência'],['sem','▤','Semana']]]];
 const MENU_FIN=[['Financeiro',[['resumo','◉','Resumo'],['cob','☎','Cobrança'],['lanc','☰','Lançamentos'],['fluxo','↗','Fluxo de caixa'],['dre','▤','DRE'],['conc','⇆','Conciliação'],['cad','◫','Contas e categorias']]]];
-const MENU_PERM=[['Comercial',[['com','◆','Fila de pedidos (mudar ordem e prazo), acompanhamento e estoque pra venda'],['ped','✉','Pedidos e clientes'],['exp','⇪','Expedição']]],...MENU.slice(1).map(([g,its])=>[g,its.filter(x=>!['mapa','apont','custo'].includes(x[0]))]),['Financeiro',[['fin','$','Financeiro (tudo)']]]];
+const MENU_PERM=[['Comercial',[['com','◆','Fila de pedidos (mudar ordem e prazo), acompanhamento e estoque pra venda'],['ped','✉','Pedidos e clientes'],['exp','⇪','Expedição']]],...MENU.slice(1).map(([g,its])=>[g,its.filter(x=>!['mapa','apont','custo','pontoadm'].includes(x[0])).map(x=>x[0]==='ponto'?['ponto','⏱','Relógio de ponto (só bater ponto; quem tem Setores ou Assiduidade já pode)']:x)]),['Financeiro',[['fin','$','Financeiro (tudo)']]]];
 let fechados=[]; try{ fechados=JSON.parse(ls.get('menuFechado')||'[]'); }catch(e){}
-const pode=t=>!!EU&&(/^com_/.test(t)&&(t='com'),t==='mapa'&&(t='painel'),t==='apont'&&(t='rel'),t==='custo'&&(t='rel'),t==='cli'&&(t='ped'),t==='ins'&&(t='estoque'),EU.admin||(['usu','perm'].includes(t)?false:(EU.permissoes||[]).includes(t)));
+const pode=t=>!!EU&&(t==='ponto'?!!(EU.admin||['ponto','fila','assid'].some(k=>(EU.permissoes||[]).includes(k))):((t==='pontoadm'&&(t='assid'),/^com_/.test(t)&&(t='com'),t==='mapa'&&(t='painel'),t==='apont'&&(t='rel'),t==='custo'&&(t='rel'),t==='cli'&&(t='ped'),t==='ins'&&(t='estoque'),EU.admin||(['usu','perm'].includes(t)?false:(EU.permissoes||[]).includes(t)))));
 function menu(){
   if(S.tab==='fin') S.tab='painel'; // financeiro fica no Sensio (30/11/2026)
   const fin=false; document.body.classList.toggle('fin',fin); if(fin&&!S.fsub) S.fsub=ls.get('fsub')||'resumo';
@@ -178,7 +187,7 @@ function menu(){
 }
 $('#hamb').onclick=()=>document.body.classList.toggle('menu');
 $('#sideBg').onclick=()=>document.body.classList.remove('menu');
-function render(){ if(!B) return; modal(''); if(!pode(S.tab)){ app.innerHTML='<div class="card vazio">Você ainda não tem acesso a nenhuma tela. Peça ao administrador para liberar em Permissões.</div>'; return; } ({perm:tPerm, painel:()=>tPainel(document.body.classList.contains('tv')), pcp:tPcp, ent:tEntrada, sem:tSemana, usu:tUsuarios, fila:tFila, ops:tOps, ped:tComercial, exp:tExped, itens:tItens, estoque:tEstoque, inv:tInvent, defeitos:tDefeitos, func:tFuncionarios, assid:tAssid, rel:tRel, efic:tEfic, qual:tQual, fin:tFin, cli:tClientes, ins:tInsumos, mapa:tMapa, apont:tApont, custo:tCusto, com:tFilaPed, com_acomp:tComercial, com_est:tComercial})[S.tab](); }
+function render(){ if(!B) return; modal(''); if(!pode(S.tab)){ app.innerHTML='<div class="card vazio">Você ainda não tem acesso a nenhuma tela. Peça ao administrador para liberar em Permissões.</div>'; return; } ({perm:tPerm, painel:()=>tPainel(document.body.classList.contains('tv')), pcp:tPcp, ent:tEntrada, sem:tSemana, usu:tUsuarios, fila:tFila, ops:tOps, ped:tComercial, exp:tExped, itens:tItens, estoque:tEstoque, inv:tInvent, defeitos:tDefeitos, func:tFuncionarios, assid:tAssid, rel:tRel, efic:tEfic, qual:tQual, fin:tFin, cli:tClientes, ins:tInsumos, mapa:tMapa, apont:tApont, custo:tCusto, ponto:tPonto, pontoadm:tPontoAdm, com:tFilaPed, com_acomp:tComercial, com_est:tComercial})[S.tab](); }
 setInterval(()=>{ $('#relogio').textContent=new Date().toLocaleString('pt-BR',{weekday:'short',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}); document.querySelectorAll('[data-tempo]').forEach(el=>{ const o=JSON.parse(el.dataset.tempo); el.textContent=dur(decorrido(o)); }); }, 15000);
 
 // ===== ações de operação (usadas na fila e na OP)
@@ -186,8 +195,8 @@ const acao = tenta(async (o, tipo, depois) => {
   let funcionario_id = null;
   const precisa = o.setor_id && !soClique(o) && !o.funcionario_id && (tipo==='iniciar'||tipo==='finalizar');
   if (tipo==='iniciar' && o.setor_id && !soClique(o) || precisa) {
-    let ocup=[]; if(tipo==='iniciar') try{ ocup=await api('/api/ocupados'); }catch(e){}
-    const marca=l=>l.map(p=>{ const x=ocup.find(k=>k.funcionario_id===p.id); return x?{...p,off:true,sub:`ocupado: ${x.nome} da ${nomeOp(x.codigo)}`}:p; });
+    let ocup=[], fora={ids:[]}; if(tipo==='iniciar') try{ [ocup,fora]=await Promise.all([api('/api/ocupados'),api('/api/ponto/fora').catch(()=>({ids:[]}))]); }catch(e){}
+    const marca=l=>l.map(p=>{ const x=ocup.find(k=>k.funcionario_id===p.id); return x?{...p,off:true,sub:`ocupado: ${x.nome} da ${nomeOp(x.codigo)}`}:fora.ids.includes(p.id)?{...p,off:true,sub:'sem ponto batido'}:p; });
     const ops = o.status==='pendente' ? [...marca(pessoas(o.setor_id)), {id:-1,nome:'Operador',sub:'Já foi feita: finaliza com o tempo padrão'}] : marca(pessoas(o.setor_id));
     funcionario_id = await escolher(tipo==='iniciar'?'Quem vai fazer?':'Quem fez?', ops);
     if (!funcionario_id) return;
@@ -1945,6 +1954,152 @@ async function tFuncionarios(){
       <div class="row"><button class="btn" id="eg">Salvar</button><button class="btn sec" id="ex">Voltar</button></div>`);
     $('#ex').onclick=()=>modal('');
     $('#eg').onclick=tenta(async()=>{ await api('/api/funcionarios/'+f.id,{nome:$('#en').value,setor_id:+$('#es').value||null,ativo:$('#ea').checked}); B=await api('/api/base'); toast('Salvo'); modal(''); tFuncionarios(); }); });
+}
+
+// ===== relógio de ponto (tablet): toca no nome, câmera tira a foto, digita o PIN
+let PT_REL=null, PT_Q=null, PT_CAM=null;
+const ptPararCam=()=>{ if(PT_CAM){ PT_CAM.getTracks().forEach(t=>t.stop()); PT_CAM=null; } };
+const ptMin=m=>{ const s=m<0?'-':m>0?'+':''; m=Math.abs(Math.round(m||0)); return s+Math.floor(m/60)+'h'+String(m%60).padStart(2,'0'); };
+const ptHoras=m=>{ m=Math.round(m||0); return Math.floor(m/60)+'h'+String(m%60).padStart(2,'0'); };
+async function tPonto(){
+  clearInterval(PT_REL); clearInterval(PT_Q);
+  app.innerHTML=`<div class="ptopo"><div><div id="pclk" class="pclk"></div><div id="pdt" class="mut" style="font-size:16px"></div></div><button class="btn sec sm noprint" id="pfs">⛶ Tela cheia</button></div>
+    <p class="mut" style="font-size:16px">Toque no seu nome para bater o ponto.</p><div id="pgr" class="pgrid vazio">Carregando…</div>`;
+  const rel=()=>{ if(S.tab!=='ponto'||!$('#pclk')){ clearInterval(PT_REL); clearInterval(PT_Q); return; } const d=new Date(); $('#pclk').textContent=d.toLocaleTimeString('pt-BR'); $('#pdt').textContent=d.toLocaleDateString('pt-BR',{weekday:'long',day:'2-digit',month:'long'}); };
+  rel(); PT_REL=setInterval(rel,1000);
+  $('#pfs').onclick=()=>{ if(document.fullscreenElement){ document.exitFullscreen(); return; } document.body.classList.add('tv'); (document.documentElement.requestFullscreen||(()=>Promise.resolve())).call(document.documentElement).catch(()=>{}); };
+  document.onfullscreenchange=()=>{ if(!document.fullscreenElement&&S.tab==='ponto') document.body.classList.remove('tv'); };
+  const carregar=async()=>{ if(S.tab!=='ponto'||!$('#pgr')) return; let d; try{ d=await api('/api/ponto/quadro'); }catch(e){ return; } if(!$('#pgr')||$('#modal').innerHTML) return;
+    $('#pgr').className='pgrid';
+    $('#pgr').innerHTML=d.pessoas.map(p=>{ const u=p.batidas[p.batidas.length-1]; const st=!p.tem_pin?['sem PIN: fale com o administrador','#bbb']:!p.batidas.length?['ainda não bateu','var(--line)']:p.dentro?['trabalhando desde '+u,'var(--ok)']:p.batidas.length===2?['no almoço desde '+u,'var(--mid)']:['saiu '+u,'var(--mut)'];
+      return `<button class="pbt" data-p="${p.id}" style="border-left-color:${st[1]};${p.tem_pin?'':'opacity:.5'}"><b>${esc(p.nome)}</b><small>${esc(st[0])}</small></button>`; }).join('')||'<div class="vazio">Nenhum funcionário ativo.</div>';
+    $('#pgr').querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{ const p=d.pessoas.find(x=>x.id===+b.dataset.p); if(!p.tem_pin) return toast(p.nome+' ainda não tem PIN. Peça ao administrador (Ponto e banco de horas → Configurar).',1); ptBater(p,carregar); }); };
+  await carregar(); PT_Q=setInterval(carregar,60000);
+}
+async function ptBater(p, depois){
+  let pin='';
+  modal(`<div class="row" style="justify-content:space-between"><h2 style="margin:0">${esc(p.nome)}</h2><button class="btn sec sm" id="px">Cancelar</button></div>
+    <p style="font-size:18px;margin:6px 0 10px">Vai bater: <b>${esc(p.proxima)}</b></p>
+    <div class="pcam"><video id="pv" autoplay playsinline muted></video><div id="pcm" class="mut">Ligando a câmera…</div></div>
+    <div id="pdots" class="pdots"></div><div class="pkey">${[1,2,3,4,5,6,7,8,9,'⌫',0,'✓'].map(k=>`<button data-k="${k}" class="${k==='✓'?'ok':''}">${k}</button>`).join('')}</div>`);
+  const fechar=()=>{ ptPararCam(); modal(''); };
+  $('#px').onclick=fechar; $('#mbg').onclick=null;
+  const dots=()=>$('#pdots').innerHTML=pin?'●'.repeat(pin.length):'<span class="mut">Digite seu PIN</span>'; dots();
+  try{ PT_CAM=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:640},height:{ideal:480}},audio:false}); $('#pv').srcObject=PT_CAM; $('#pcm').textContent=''; }
+  catch(e){ $('#pcm').textContent='Câmera não ligou: a batida vai sem foto.'; }
+  const foto=()=>{ const v=$('#pv'); if(!PT_CAM||!v||!v.videoWidth) return null; const c=document.createElement('canvas'), w=320; c.width=w; c.height=Math.round(w*v.videoHeight/v.videoWidth); c.getContext('2d').drawImage(v,0,0,c.width,c.height); return c.toDataURL('image/jpeg',0.6); };
+  let enviando=false;
+  $('#modal').querySelectorAll('[data-k]').forEach(b=>b.onclick=async()=>{ const k=b.dataset.k;
+    if(k==='⌫'){ pin=pin.slice(0,-1); return dots(); }
+    if(k!=='✓'){ if(pin.length<6) pin+=k; return dots(); }
+    if(enviando) return; if(pin.length<4) return toast('O PIN tem pelo menos 4 números',1);
+    enviando=true;
+    try{ const r=await api('/api/ponto/bater',{funcionario_id:p.id,pin,foto:foto()}); ptPararCam();
+      modal(`<div class="pok"><div class="pokv">✓</div><div style="font-size:30px;font-weight:800">${esc(r.tipo)} ${esc(r.hora)}</div><div style="font-size:22px">${esc(r.nome)}</div>
+        ${r.atraso?`<p class="midc" style="font-size:18px;font-weight:700">Atraso de ${r.atraso} min</p>`:''}${r.pausou.length?`<p class="mut" style="font-size:16px">Pausado: ${r.pausou.map(esc).join(', ')}</p>`:''}${r.sem_foto?'<p class="mut">Sem foto</p>':''}</div>`);
+      setTimeout(()=>{ if($('.pok')) modal(''); depois(); },3500);
+    }catch(e){ enviando=false; pin=''; dots(); if(e.message!=='401') toast(e.message,1); } });
+}
+
+// ===== ponto e banco de horas (gestão): Hoje, Espelho do mês, Banco de horas, Configurar
+const PT_SUB=[['dia','Dia'],['espelho','Espelho do mês'],['banco','Banco de horas'],['config','Configurar']];
+const DSEM=['dom','seg','ter','qua','qui','sex','sáb'];
+async function tPontoAdm(){
+  S.psub=S.psub||'dia';
+  app.innerHTML=`<div class="row noprint" id="psb" style="margin-bottom:12px">${PT_SUB.map(([k,n])=>`<button class="st ${S.psub===k?'on blue':''}" data-s="${k}" style="font-size:14px;padding:7px 14px">${n}</button>`).join('')}</div><div id="pc"></div>`;
+  $('#psb').querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{ S.psub=b.dataset.s; tPontoAdm(); });
+  await ({dia:ptDia,espelho:ptEspelho,banco:ptBanco,config:ptConfig})[S.psub]();
+}
+const ptBat=(b,clic)=>`<span class="pbat ${b.anulado?'anu':''}" ${clic?`data-b="${b.id}"`:''} title="${esc((b.anulado?'Anulada: '+(b.anulado_obs||''):b.tipo)+(b.origem==='ajuste'?' · ajuste de '+(b.por||'')+': '+(b.obs||''):''))}">${b.hora}${b.origem==='ajuste'?'✎':''}${b.foto?' 📷':''}</span>`;
+function ptVerBatida(b, pessoa, depois){
+  modal(`<h2 style="margin-top:0">${esc(pessoa)} · ${esc(b.tipo)} ${b.hora}</h2><div id="pfo" class="mut">${b.foto?'Carregando foto…':'Sem foto.'}</div>
+    ${b.origem==='ajuste'?`<p>Ajuste lançado por <b>${esc(b.por||'')}</b>: ${esc(b.obs||'')}</p>`:''}${b.anulado?`<p class="bad">Anulada: ${esc(b.anulado_obs||'')}</p>`:''}
+    <div class="row" style="margin-top:12px">${b.anulado?'':'<input id="pao" placeholder="Motivo para anular (ex.: bateu duas vezes)" style="flex:1;min-width:220px"><button class="btn bad" id="pan">Anular batida</button>'}<button class="btn sec" id="pvt">Voltar</button></div>`);
+  $('#pvt').onclick=()=>modal('');
+  if(b.foto) api('/api/ponto/foto/'+b.id).then(r=>{ if($('#pfo')) $('#pfo').innerHTML=r.foto?`<img src="${r.foto}" style="max-width:100%;border-radius:12px">`:'Sem foto.'; }).catch(()=>{});
+  if(!b.anulado) $('#pan').onclick=tenta(async()=>{ await api(`/api/ponto/${b.id}/anular`,{obs:$('#pao').value.trim()}); toast('Batida anulada'); modal(''); depois(); });
+}
+function ptAjuste(p, data, depois){
+  modal(`<h2 style="margin-top:0">Lançar batida · ${esc(p.nome)}</h2><p class="mut">Use quando a pessoa esqueceu de bater. Fica marcada como ajuste (✎), com o seu nome e o motivo.</p>
+    <div class="row"><input type="date" id="jd" value="${data}"><input type="time" id="jh"><input id="jo" placeholder="Motivo (ex.: esqueceu de bater a saída)" style="flex:1;min-width:220px"></div>
+    <div class="row" style="margin-top:12px"><button class="btn" id="jok">Lançar</button><button class="btn sec" id="jv">Voltar</button></div>`);
+  $('#jv').onclick=()=>modal('');
+  $('#jok').onclick=tenta(async()=>{ await api('/api/ponto/ajuste',{funcionario_id:p.id,data:$('#jd').value,hora:$('#jh').value,obs:$('#jo').value.trim()}); toast('Batida lançada'); modal(''); depois(); });
+}
+async function ptDia(){
+  S.pdia=S.pdia||hojeISO();
+  $('#pc').innerHTML=`<div class="row"><input type="date" id="pd" value="${S.pdia}"><button class="btn sec sm" id="phj">Hoje</button><span class="mut" id="pjr"></span></div><div id="pl" class="vazio">Carregando…</div>`;
+  $('#pd').onchange=()=>{ S.pdia=$('#pd').value||hojeISO(); ptDia(); }; $('#phj').onclick=()=>{ S.pdia=hojeISO(); ptDia(); };
+  const d=await api('/api/ponto/dia?data='+S.pdia), j=d.jornada;
+  $('#pjr').textContent=j&&j.entrada?`Jornada: ${j.entrada}–${j.saida_almoco||''} / ${j.volta_almoco||''}–${j.saida} · tolerância ${d.tolerancia} min`:'Dia sem jornada (folga)';
+  const usa=d.pessoas.filter(p=>p.tem_pin||p.batidas.length), nao=d.pessoas.filter(p=>!p.tem_pin&&!p.batidas.length);
+  const sit=p=>{ const v=p.batidas.filter(b=>!b.anulado); if(p.presenca&&['atestado','folga','falta_justificada'].includes(p.presenca.status)) return [(PRES[p.presenca.status]||[p.presenca.status])[0],'blue'];
+    if(!v.length) return p.util?(p.hoje?['Ainda não bateu','mut']:['Falta','bad']):['Folga','mut'];
+    if(p.incompleto) return ['Falta batida','bad']; if(p.aberto) return [v.length===1?'Trabalhando':v.length===3?'Trabalhando':'Hora extra','ok'];
+    return v.length===2&&p.hoje?['No almoço','midc']:['Saiu','mut']; };
+  $('#pl').className='';
+  $('#pl').innerHTML=`<div class="card" style="overflow-x:auto;margin-top:10px"><table><tr><th>Pessoa</th><th>Situação</th><th>Batidas</th><th class="n">Trabalhado</th><th class="n">Atraso</th><th class="n">Saldo</th><th></th></tr>
+    ${usa.map(p=>{ const [s,c]=sit(p); return `<tr><td><b>${esc(p.nome)}</b> <span class="mut">${esc(p.setor||'')}</span></td><td><span class="tag" style="${c==='ok'?'background:#dcf3e4;color:#2f9e5b':TAGC[c]||''}">${s}</span></td>
+      <td>${p.batidas.map(b=>ptBat(b,1)).join(' ')||'<span class="mut">—</span>'}</td><td class="n">${p.batidas.length?ptHoras(p.trabalhado):''}</td>
+      <td class="n ${p.atraso>d.tolerancia?'midc':''}">${p.atraso>d.tolerancia?p.atraso+' min':''}</td><td class="n ${p.saldo<0?'bad':p.saldo>0?'ok':''}">${p.hoje||!p.util&&!p.batidas.length?'':ptMin(p.saldo)}</td>
+      <td class="n"><button class="btn sec sm" data-aj="${p.id}">+ Batida</button></td></tr>`; }).join('')}</table>
+    <p class="mut">✎ = ajuste lançado à mão · 📷 = tem foto (clique na hora para ver ou anular). Saldo dentro da tolerância conta como zero.</p></div>
+    ${nao.length?`<p class="mut">Não usam o ponto (sem PIN): ${nao.map(p=>esc(p.nome)).join(', ')}</p>`:''}`;
+  $('#pl').querySelectorAll('[data-b]').forEach(e=>e.onclick=()=>{ const p=usa.find(x=>x.batidas.some(b=>b.id===+e.dataset.b)); ptVerBatida(p.batidas.find(b=>b.id===+e.dataset.b),p.nome,ptDia); });
+  $('#pl').querySelectorAll('[data-aj]').forEach(e=>e.onclick=()=>ptAjuste(usa.find(x=>x.id===+e.dataset.aj),S.pdia,ptDia));
+}
+async function ptEspelho(){
+  S.pmes=S.pmes||hojeISO().slice(0,7);
+  const cfg=await api('/api/ponto/config');
+  $('#pc').innerHTML=`<div class="row noprint"><input type="month" id="pm" value="${S.pmes}"><select id="pp"><option value="">Todos que usam o ponto</option>${cfg.pessoas.map(p=>`<option value="${p.id}" ${S.ppes===p.id?'selected':''}>${esc(p.nome)}</option>`).join('')}</select><button class="btn sm" id="ppr">🖨 Imprimir</button></div><div id="pl" class="vazio">Carregando…</div>`;
+  $('#pm').onchange=()=>{ S.pmes=$('#pm').value; ptEspelho(); }; $('#pp').onchange=()=>{ S.ppes=+$('#pp').value||null; ptEspelho(); }; $('#ppr').onclick=()=>window.print();
+  const d=await api(`/api/ponto/espelho?mes=${S.pmes}${S.ppes?'&funcionario_id='+S.ppes:''}`);
+  const nomeMes=new Date(S.pmes+'-15T12:00').toLocaleDateString('pt-BR',{month:'long',year:'numeric'});
+  $('#pl').className='';
+  $('#pl').innerHTML=d.pessoas.map(p=>{ const mx=Math.max(4,...p.dias.map(x=>x.batidas.filter(b=>!b.anulado).length));
+    return `<div class="card pesp"><div class="row" style="justify-content:space-between"><div><h2 style="margin:0">Espelho de ponto · ${esc(nomeMes)}</h2><div><b>${esc(p.nome)}</b> · ${esc(p.setor||'')} · OMAMA</div></div><img src="icone.svg" style="height:34px" onerror="this.remove()"></div>
+    <table class="ptab"><tr><th>Dia</th>${[...Array(mx)].map((_,i)=>`<th>${['Entrada','Saída alm.','Volta alm.','Saída'][i]||(i%2?'Saída':'Entrada')}</th>`).join('')}<th class="n">Trabalhado</th><th class="n">Previsto</th><th class="n">Saldo</th><th>Ocorrência</th></tr>
+    ${p.dias.map(x=>{ const v=x.batidas.filter(b=>!b.anulado), oc=[x.feriado?'Feriado':'', x.presenca?((PRES[x.presenca.status]||[x.presenca.status])[0]+(x.presenca.obs&&!/^Ponto:/.test(x.presenca.obs)?': '+x.presenca.obs:'')):'', x.incompleto?'Falta batida':'', v.some(b=>b.origem==='ajuste')?'Ajuste ✎':''].filter(Boolean).join(' · ');
+      return `<tr style="${!x.util&&!v.length?'color:var(--mut)':''}"><td>${x.data.slice(8)} ${DSEM[x.dow]}</td>${[...Array(mx)].map((_,i)=>`<td>${v[i]?v[i].hora+(v[i].origem==='ajuste'?'✎':''):''}</td>`).join('')}
+      <td class="n">${v.length?ptHoras(x.trabalhado):''}</td><td class="n">${x.previsto?ptHoras(x.previsto):''}</td><td class="n ${x.saldo<0?'bad':x.saldo>0?'ok':''}">${x.fora_periodo||x.hoje||(!x.previsto&&!v.length)?'':ptMin(x.saldo)}</td><td class="mut">${esc(oc)}</td></tr>`; }).join('')}</table>
+    <div class="row" style="gap:22px;margin-top:10px;font-size:14px"><span>Trabalhado <b>${ptHoras(p.tot.trabalhado)}</b></span><span>Previsto <b>${ptHoras(p.tot.previsto)}</b></span><span class="ok">Horas extras <b>${ptHoras(p.tot.extra)}</b></span><span class="bad">Horas faltando <b>${ptHoras(p.tot.falta)}</b></span><span>Saldo do mês <b>${ptMin(p.tot.saldo)}</b></span><span>Banco acumulado <b>${ptMin(p.banco)}</b></span><span>Faltas <b>${p.tot.faltas}</b> · Atrasos <b>${p.tot.atrasos}</b></span></div>
+    <div class="row pass"><div>${esc(p.nome)}</div><div>OMAMA</div></div></div>`; }).join('')||'<div class="card vazio">Ninguém usa o ponto ainda. Defina os PINs em Configurar.</div>';
+}
+async function ptBanco(){
+  S.pmes=S.pmes||hojeISO().slice(0,7);
+  $('#pc').innerHTML=`<div class="row"><input type="month" id="pm" value="${S.pmes}"></div><div id="pl" class="vazio">Carregando…</div>`;
+  $('#pm').onchange=()=>{ S.pmes=$('#pm').value; ptBanco(); };
+  const d=await api('/api/ponto/espelho?mes='+S.pmes);
+  $('#pl').className='';
+  $('#pl').innerHTML=`<div class="card" style="overflow-x:auto;margin-top:10px"><table><tr><th>Pessoa</th><th class="n">Trabalhado</th><th class="n">Previsto</th><th class="n">Extras</th><th class="n">Faltando</th><th class="n">Saldo do mês</th><th class="n">Banco acumulado</th><th class="n">Faltas</th><th class="n">Atrasos</th><th></th></tr>
+    ${d.pessoas.map(p=>`<tr><td><b>${esc(p.nome)}</b> <span class="mut">${esc(p.setor||'')}</span></td><td class="n">${ptHoras(p.tot.trabalhado)}</td><td class="n">${ptHoras(p.tot.previsto)}</td><td class="n ok">${p.tot.extra?ptHoras(p.tot.extra):''}</td><td class="n bad">${p.tot.falta?ptHoras(p.tot.falta):''}</td>
+      <td class="n"><b>${ptMin(p.tot.saldo)}</b></td><td class="n ${p.banco<0?'bad':p.banco>0?'ok':''}"><b>${ptMin(p.banco)}</b></td><td class="n">${p.tot.faltas||''}</td><td class="n">${p.tot.atrasos||''}</td><td class="n"><button class="btn sec sm" data-e="${p.id}">Espelho</button></td></tr>`).join('')||'<tr><td colspan="10" class="vazio">Ninguém usa o ponto ainda.</td></tr>'}</table>
+    <p class="mut">Banco acumulado = soma dos saldos desde ${brData(d.inicio)} (início do ponto) até o fim do mês escolhido; hoje só entra amanhã. Atestado, folga/férias e falta justificada não descontam. Diferença de até ${d.tolerancia} min no dia conta como zero.</p></div>`;
+  $('#pl').querySelectorAll('[data-e]').forEach(b=>b.onclick=()=>{ S.ppes=+b.dataset.e; S.psub='espelho'; tPontoAdm(); });
+}
+async function ptConfig(){
+  const c=await api('/api/ponto/config');
+  const nd=['Domingo','Segunda','Terça','Quarta','Quinta','Sexta','Sábado'];
+  $('#pc').innerHTML=`<h2>Jornada</h2><div class="card" style="overflow-x:auto"><table><tr><th>Dia</th><th>Entrada</th><th>Saída almoço</th><th>Volta almoço</th><th>Saída</th><th class="n">Horas</th></tr>
+    ${[1,2,3,4,5,6,0].map(i=>{ const j=c.jornada[i]||{}; return `<tr data-d="${i}"><td><b>${nd[i]}</b></td>${['entrada','saida_almoco','volta_almoco','saida'].map(k=>`<td><input type="time" data-k="${k}" value="${j[k]||''}"></td>`).join('')}<td class="n mut" data-h></td></tr>`; }).join('')}</table>
+    <p class="mut">Dia sem entrada = não trabalha (sábado e domingo trabalhados viram hora extra). Feriados vêm da tabela de feriados do sistema.</p>
+    <div class="row"><label>Tolerância por dia <input type="number" id="ctol" min="0" max="60" value="${c.tolerancia}" style="width:70px"> min</label>
+      <label>Ponto começou em <input type="date" id="cini" value="${c.inicio}"></label></div>
+    <label class="row" style="margin-top:10px;gap:6px"><input type="checkbox" id="ctr" ${c.trava?'checked':''}> <b>Trava na produção:</b> quem usa o ponto só inicia etapa se estiver com o ponto batido (não deixa iniciar antes da entrada nem no almoço)</label>
+    <div class="row" style="margin-top:12px"><button class="btn" id="csv">Salvar</button></div></div>
+    <h2>PIN de cada pessoa</h2><div class="card"><p class="mut">Só quem tem PIN usa o ponto (e entra na assiduidade automática). O PIN é guardado embaralhado: se a pessoa esquecer, defina um novo.</p><table>
+    ${c.pessoas.map(p=>`<tr><td><b>${esc(p.nome)}</b> <span class="mut">${esc(p.setor||'')}</span></td><td>${p.tem_pin?'<span class="tag t-produzindo">tem PIN</span>':'<span class="tag t-pendente">sem PIN</span>'}</td><td class="n"><button class="btn sec sm" data-pin="${p.id}">${p.tem_pin?'Trocar PIN':'Definir PIN'}</button>${p.tem_pin?` <button class="btn sec sm" data-rm="${p.id}">Tirar do ponto</button>`:''}</td></tr>`).join('')}</table></div>`;
+  const horas=()=>$('#pc').querySelectorAll('[data-d]').forEach(tr=>{ const v=k=>tr.querySelector(`[data-k="${k}"]`).value, m=s=>s?+s.slice(0,2)*60+ +s.slice(3):null;
+    const t=v('entrada')&&v('saida')?m(v('saida'))-m(v('entrada'))-(v('saida_almoco')&&v('volta_almoco')?m(v('volta_almoco'))-m(v('saida_almoco')):0):0; tr.querySelector('[data-h]').textContent=t?ptHoras(t):'folga'; });
+  horas(); $('#pc').querySelectorAll('[data-k]').forEach(i=>i.oninput=horas);
+  $('#csv').onclick=tenta(async()=>{ const jornada=[...$('#pc').querySelectorAll('[data-d]')].map(tr=>({dia:+tr.dataset.d,...Object.fromEntries([...tr.querySelectorAll('[data-k]')].map(i=>[i.dataset.k,i.value||null]))}));
+    await api('/api/ponto/config',{jornada,tolerancia:+$('#ctol').value,trava:$('#ctr').checked,inicio:$('#cini').value}); toast('Configuração salva'); ptConfig(); });
+  $('#pc').querySelectorAll('[data-pin]').forEach(b=>b.onclick=()=>{ const p=c.pessoas.find(x=>x.id===+b.dataset.pin);
+    modal(`<h2 style="margin-top:0">PIN de ${esc(p.nome)}</h2><p class="mut">De 4 a 6 números. Combine com a pessoa e não use datas óbvias.</p><input id="npin" type="password" inputmode="numeric" maxlength="6" placeholder="Novo PIN" style="font-size:20px;letter-spacing:.3em;width:180px">
+      <div class="row" style="margin-top:12px"><button class="btn" id="nok">Salvar</button><button class="btn sec" id="nv">Voltar</button></div>`);
+    $('#npin').focus(); $('#nv').onclick=()=>modal('');
+    $('#nok').onclick=tenta(async()=>{ await api('/api/ponto/pin',{funcionario_id:p.id,pin:$('#npin').value.trim()}); toast('PIN salvo'); modal(''); ptConfig(); }); });
+  $('#pc').querySelectorAll('[data-rm]').forEach(b=>b.onclick=tenta(async()=>{ const p=c.pessoas.find(x=>x.id===+b.dataset.rm); if(!confirm(`Tirar ${p.nome} do ponto? O PIN é apagado; as batidas antigas ficam guardadas.`)) return; await api('/api/ponto/pin',{funcionario_id:p.id,pin:''}); toast('Feito'); ptConfig(); }));
 }
 
 // ===== assiduidade (só lança faltas e atrasos; quem não tem lançamento estava presente)
