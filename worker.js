@@ -364,9 +364,9 @@ async function hashSenha(senha, salt) {
 const USADOS = 'select count(*) n from usuario where ativo=1 and id != (select min(id) from usuario where admin=1)';
 const loginOk = l => /^[a-z0-9._-]{3,30}$/.test(l);
 // permissões: quais telas o usuário usa. Leitura é livre (as telas compartilham dados); gravar e ver dados de pessoas pede a tela.
-const TELAS = ['painel', 'fila', 'ops', 'ped', 'exp', 'pcp', 'estoque', 'ent', 'inv', 'defeitos', 'itens', 'func', 'assid', 'rel', 'efic', 'qual', 'sem', 'fin', 'com', 'ponto'];
+const TELAS = ['painel', 'fila', 'ops', 'ped', 'exp', 'pcp', 'estoque', 'ent', 'inv', 'defeitos', 'itens', 'func', 'assid', 'rel', 'efic', 'qual', 'sem', 'fin', 'com', 'ponto', 'pontoadm'];
 const PERM = [
-  [/^\/api\/ponto\/fora/, null, ['ponto', 'fila', 'assid', 'ops']], [/^\/api\/ponto\/(bater|quadro|rostos)/, null, ['ponto', 'fila', 'assid']], [/^\/api\/ponto/, null, ['assid']],
+  [/^\/api\/ponto\/fora/, null, ['ponto', 'fila', 'assid', 'ops']], [/^\/api\/ponto\/(bater|quadro|rostos)/, null, ['ponto']], [/^\/api\/ponto/, null, ['pontoadm']], // ponto só pra quem foi liberado (01/12)
   [/^\/api\/presenca/, null, ['assid', 'sem']], [/^\/api\/relatorio/, null, ['rel', 'sem']], [/^\/api\/eficiencia/, null, ['efic', 'rel', 'painel']], [/^\/api\/metas/, 'POST', ['efic']], [/^\/api\/semana/, null, ['sem']], [/^\/api\/painel/, null, ['painel', 'sem']], [/^\/api\/mapa/, null, ['painel', 'ops', 'fila', 'sem']],
   [/^\/api\/operacoes\/\d+\/(tempo|revisado)$/, 'POST', ['ops']], [/^\/api\/apontamentos-estranhos/, null, ['rel', 'ops', 'sem']], [/^\/api\/custos\/param/, 'POST', ['admin']], [/^\/api\/custos/, null, ['rel', 'sem', 'painel']], [/^\/api\/operacoes\//, 'POST', ['fila', 'ops']], [/^\/api\/ops/, 'POST', ['ops', 'ped', 'pcp']],
   [/^\/api\/pedidos\/[^/]+\/envio/, 'POST', ['exp']], [/^\/api\/pedido-itens\/\d+\/exp/, 'POST', ['exp']], [/^\/api\/pedido-itens\/\d+\/etapa/, 'POST', ['exp', 'com', 'ped']], [/^\/api\/pedidos/, 'POST', ['ped', 'com']], [/^\/api\/clientes/, 'POST', ['ped', 'fin']], [/^\/api\/itens\/\d+\/fiscal/, 'POST', ['itens']],
