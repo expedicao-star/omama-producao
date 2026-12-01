@@ -189,7 +189,7 @@ const ROTULO_BATIDA = ['Entrada', 'Saída almoço', 'Volta almoço', 'Saída'];
 const rotuloBatida = (i, livre) => livre ? (i % 2 ? 'Saída' : 'Entrada') : ROTULO_BATIDA[i] || (i % 2 ? 'Saída extra' : 'Entrada extra');
 // voz do ElevenLabs (chave no Cloudflare: secret ELEVENLABS_API_KEY; a voz se troca em Ponto → Configurar)
 const VOZ_PADRAO = 'EXAVITQu4vr4xnSDxMaL'; // Sarah (feminina, pronta do ElevenLabs)
-const VOZ_MODELO = 'eleven_v3', VOZ_TOM = '[warmly]'; // trocar o tom = gera tudo de novo (a chave do áudio guardado inclui modelo e tom)
+const VOZ_MODELO = 'eleven_v3', VOZ_TOM = '[friendly]'; // trocar o tom = gera tudo de novo (a chave do áudio guardado inclui modelo e tom)
 const VOZ_FRASE = { dia: 'Bom dia', tarde: 'Boa tarde', noite: 'Boa noite', almoco: 'Bom almoço', trabalho: 'Bom trabalho', descanso: 'Bom descanso' };
 const pinHash = (id, pin) => sha256('omama-ponto:' + id + ':' + pin);
 const codHash = (id, data, cod) => sha256('omama-saida:' + id + ':' + data + ':' + cod);
