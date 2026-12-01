@@ -96,6 +96,7 @@ th{color:var(--mut);font-weight:600;font-size:11px;text-transform:uppercase;lett
 .pcinfo div{display:contents}.pcinfo span{color:var(--mut);font-size:12px;text-transform:uppercase;letter-spacing:.04em;align-self:center}
 .pcobs{margin-top:8px;font-size:12px;color:var(--mut);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .pcinfo em{font-style:normal}
+.semvalor th:nth-child(3),.semvalor th:nth-child(4),.semvalor th:nth-child(5),.semvalor td:nth-child(3),.semvalor td:nth-child(4),.semvalor td:nth-child(5){display:none}
 .ptopo{display:flex;justify-content:space-between;align-items:flex-end;gap:10px}.pclk{font-size:64px;font-weight:800;letter-spacing:.02em;line-height:1;font-variant-numeric:tabular-nums}
 .pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px}.pbt{background:#fff;border:1px solid var(--line);border-left:8px solid var(--line);border-radius:14px;padding:16px 14px;text-align:left;font:inherit;cursor:pointer;color:var(--txt)}
 .pbt b{display:block;font-size:20px}.pbt small{display:block;color:var(--mut);font-size:14px;margin-top:2px}
@@ -746,10 +747,10 @@ function comPedidos(d,P){
     $('#cl').querySelectorAll('[data-cped]').forEach(b=>b.onclick=()=>comEditar(P.find(p=>p.numero===b.dataset.cped)));
     $('#cl').querySelectorAll('[data-aped]').forEach(b=>b.onclick=()=>abrirPedido(b.dataset.aped)); };
   $('#cc').className=''; $('#cc').style.overflowX='';
-  $('#cc').innerHTML=`<div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:10px"><input id="cb" placeholder="Buscar pedido ou cliente" style="flex:1;min-width:180px">${FN.map(([k,n])=>`<button class="st ${S.cfil===k?'on blue':''}" data-cf="${k}">${n} <span style="opacity:.7">${P.filter(fil[k]).length}</span></button>`).join('')}</div>
-    <p class="mut" style="margin:0 0 10px">Pedido novo: lança no Sensio. Toque no número pra abrir o pedido; no ✎ muda coleta, entrega e observações. A ordem e o prazo mudam na Fila de pedidos.</p><div id="cl" class="pgrid"></div>`;
+  $('#cc').innerHTML=`<div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:10px">${pode('ped')?'<button class="btn" id="cnovo">+ Novo pedido</button>':''}<input id="cb" placeholder="Buscar pedido ou cliente" style="flex:1;min-width:180px">${FN.map(([k,n])=>`<button class="st ${S.cfil===k?'on blue':''}" data-cf="${k}">${n} <span style="opacity:.7">${P.filter(fil[k]).length}</span></button>`).join('')}</div>
+    <p class="mut" style="margin:0 0 10px">Toque no número pra abrir o pedido (lá tem "Editar pedido"); no ✎ muda coleta, entrega e observações. A ordem e o prazo mudam na Fila de pedidos.</p><div id="cl" class="pgrid"></div>`;
   $('#cc').querySelectorAll('[data-cf]').forEach(b=>b.onclick=()=>{ S.cfil=b.dataset.cf; comPedidos(d,P); });
-  $('#cb').oninput=desenha; desenha();
+  $('#cb').oninput=desenha; if($('#cnovo')) $('#cnovo').onclick=()=>pedidoForm(); desenha();
 }
 // ===== Lançar / editar pedido (como no Sensio): cliente, peças com preço, desconto, frete, parcelas → Financeiro
 const brl2 = v => Number(v||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
@@ -763,29 +764,31 @@ async function pedidoForm(numero){
   const sub = ()=>F.itens.reduce((s,x)=>s+(+x.qtd||0)*(+x.preco||0)*(1-(+x.desconto||0)/100),0);
   const total = ()=>Math.round((sub()-(+F.desconto||0)+(+F.frete||0))*100)/100;
   const inp=(k,t='text',extra='')=>`<input id="f_${k}" type="${t}" value="${esc(F[k]??'')}" ${extra} style="width:100%">`;
-  app.innerHTML=`<div class="row" style="justify-content:space-between"><h2 style="margin:0">${P?'Editar pedido '+esc(P.numero):'Novo pedido · nº '+esc(fb.proximo)}</h2><button class="btn sec" id="fvolta">Voltar</button></div>
-  <div class="card" style="margin-top:10px"><div class="grid" style="grid-template-columns:2fr 1fr 1fr 1fr;gap:8px">
-    <label>Cliente<div class="row" style="gap:6px;flex-wrap:nowrap"><input id="f_cli" value="${esc(cliNome)}" readonly placeholder="Escolha no cadastro" style="flex:1;background:var(--card2)"><button class="btn sec sm" id="fcli">${F.cliente_id||cliNome?'Trocar':'Escolher'}</button></div></label>
-    <label>Data da venda${inp('data_venda','date')}</label>
+  app.innerHTML=`<div class="row" style="justify-content:space-between"><h2 style="margin:0">${P?'Editar pedido '+esc(P.numero):'Novo pedido'}</h2><button class="btn sec" id="fvolta">Voltar</button></div>
+  <div class="card" style="margin-top:10px"><div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px">
+    ${P?'':`<label>Nº do pedido <span class="mut">(o do Sensio)</span><input id="f_num" inputmode="numeric" placeholder="ex.: ${esc(fb.proximo)}" style="width:100%"></label>`}
+    <label>Cliente<div class="row" style="gap:6px;flex-wrap:nowrap"><input id="f_cli" value="${esc(cliNome)}" placeholder="Nome do cliente" style="flex:1"><button class="btn sec sm" id="fcli">${F.cliente_id||cliNome?'Trocar':'Escolher'}</button></div></label>
+    <label>Data de pagamento${inp('data_pagamento','date')}</label>
+    <label>Prioridade<select id="f_prioridade" style="width:100%">${[['1','1'],['2','2'],['','–']].map(([v,n])=>`<option value="${v}" ${String(F.prioridade??'')===v?'selected':''}>${n}</option>`).join('')}</select></label>
     <label>Tipo<select id="f_tipo" style="width:100%">${TIPOS_COM.map(([v,n])=>`<option value="${v}" ${F.tipo===v?'selected':''}>${n}</option>`).join('')}</select></label>
-    <label>Vendedor / especificador${inp('vendedor')}</label><label>Pedido de origem <span class="mut">(pós-venda)</span>${inp('pedido_origem')}</label>
+    <label>Pedido de origem <span class="mut">(pós-venda)</span>${inp('pedido_origem')}</label>
     <label>Prazo comercial <span class="mut">(vazio = padrão)</span>${inp('prazo_combinado','date')}</label><label>Coleta prevista${inp('coleta','date')}</label>
   </div></div>
-  <h2>Peças</h2><div class="card" style="overflow-x:auto"><table><tr><th>Peça</th><th class="n">Qtd</th><th class="n">Preço un.</th><th class="n">Desc. %</th><th class="n">Total</th><th></th></tr><tbody id="fit"></tbody></table>
+  <h2>Peças</h2><div class="card" style="overflow-x:auto"><table class="semvalor"><tr><th>Peça</th><th class="n">Qtd</th><th class="n">Preço un.</th><th class="n">Desc. %</th><th class="n">Total</th><th></th></tr><tbody id="fit"></tbody></table>
     <div class="row" style="margin-top:8px"><input id="fbus" placeholder="Buscar peça pra adicionar (nome ou código)" style="flex:1"></div><div id="fres" class="grid" style="margin-top:6px;max-height:34vh;overflow:auto"></div></div>
-  <h2>Valores e pagamento</h2><div class="card"><div class="grid" style="grid-template-columns:repeat(4,1fr);gap:8px">
+  <div style="display:none"><h2>Valores e pagamento</h2><div class="card"><div class="grid" style="grid-template-columns:repeat(4,1fr);gap:8px">
+    <label>Data da venda${inp('data_venda','date')}</label><label>Vendedor${inp('vendedor')}</label>
     <label>Desconto no pedido (R$)${inp('desconto','number','step="0.01" min="0"')}</label><label>Frete (R$)${inp('frete','number','step="0.01" min="0"')}</label>
     <label>Forma de pagamento<select id="f_forma_pagamento" style="width:100%">${FORMAS.map(f=>`<option ${F.forma_pagamento===f?'selected':''}>${f}</option>`).join('')}</select></label>
     <label>Categoria (Financeiro)<select id="f_categoria_id" style="width:100%"><option value="">–</option>${fb.categorias.map(c=>`<option value="${c.id}" ${F.categoria_id==c.id?'selected':''}>${esc(c.nome)}</option>`).join('')}</select></label>
-    <label>Data do pagamento <span class="mut">(quando pagou / entrada)</span>${inp('data_pagamento','date')}</label>
     <label>Parcelas<input id="fnp" type="number" min="1" max="24" value="${F.parcelas.length||1}" style="width:100%" ${travado?'disabled':''}></label>
     <label>1º vencimento<input id="fv1" type="date" value="${(F.parcelas[0]||{}).vencimento||F.data_venda||fb.hoje}" style="width:100%" ${travado?'disabled':''}></label>
     <label>&nbsp;<button class="btn sec" id="fger" style="width:100%" ${travado?'disabled':''}>Dividir o total</button></label></div>
     <div class="row" style="justify-content:space-between;margin-top:10px;flex-wrap:wrap"><div id="ftot" style="font-size:18px"></div></div>
-    <div id="fpar" style="margin-top:8px"></div>${travado?'<p class="mut">Já tem parcela recebida: parcelas só mudam no Financeiro.</p>':'<p class="mut">As parcelas viram contas a receber no Financeiro (Pedido N - cliente).</p>'}</div>
+    <div id="fpar" style="margin-top:8px"></div>${travado?'<p class="mut">Já tem parcela recebida: parcelas só mudam no Financeiro.</p>':'<p class="mut">As parcelas viram contas a receber no Financeiro (Pedido N - cliente).</p>'}</div></div>
   <h2>Observações</h2><textarea id="f_obs" rows="3" style="width:100%">${esc(F.obs||'')}</textarea>
   <br><br><div class="row"><button class="btn" id="fsalva">${P?'Salvar pedido':'Lançar pedido'}</button><button class="btn sec" id="fcanc">Cancelar</button></div><br>`;
-  const pega=()=>{ ['data_venda','vendedor','pedido_origem','prazo_combinado','coleta','desconto','frete','data_pagamento','obs','tipo','forma_pagamento','categoria_id'].forEach(k=>{ const e=$('#f_'+k); if(e) F[k]=e.value; }); };
+  const pega=()=>{ ['data_venda','vendedor','pedido_origem','prazo_combinado','coleta','desconto','frete','data_pagamento','obs','tipo','forma_pagamento','categoria_id','prioridade'].forEach(k=>{ const e=$('#f_'+k); if(e) F[k]=e.value; }); };
   const desTot=()=>{ pega(); $('#ftot').innerHTML=`Peças <b>${brl2(sub())}</b>${+F.desconto?` · desconto <b>−${brl2(F.desconto)}</b>`:''}${+F.frete?` · frete <b>${brl2(F.frete)}</b>`:''} · <b style="font-size:22px">Total ${brl2(total())}</b>`;
     const sp=F.parcelas.reduce((s,x)=>s+(+x.valor||0),0); if(F.parcelas.length&&Math.abs(sp-total())>0.009) $('#ftot').innerHTML+=` <span class="bad">· parcelas somam ${brl2(sp)}</span>`; };
   const desPar=()=>{ $('#fpar').innerHTML=F.parcelas.length?`<table><tr><th>Parcela</th><th>Vencimento</th><th class="n">Valor</th></tr>${F.parcelas.map((x,i)=>`<tr><td>${i+1}/${F.parcelas.length}${x.pago>0?' <span class="tag t-produzindo">recebida</span>':''}</td><td><input type="date" data-pv="${i}" value="${x.vencimento||''}" ${travado?'disabled':''}></td><td class="n"><input type="number" step="0.01" data-pval="${i}" value="${x.valor}" style="width:130px;text-align:right" ${travado?'disabled':''}></td></tr>`).join('')}</table>`:'<span class="mut">Nenhuma parcela ainda. Coloque as peças e clique "Dividir o total".</span>';
@@ -811,10 +814,9 @@ async function pedidoForm(numero){
     F.parcelas=Array.from({length:nP},(_,i)=>{ const d=new Date(v1+'T12:00'); d.setMonth(d.getMonth()+i); return {vencimento:d.toISOString().slice(0,10), valor:i===nP-1?Math.round((tot-base*(nP-1))*100)/100:base}; }); desPar(); desTot(); };
   $('#fcli').onclick=tenta(async()=>{ const id=await escolherCliente(''); if(!id) return; const c=await api('/api/clientes/'+id); F.cliente_id=id; cliNome=c.nome; F.cliente=c.nome; $('#f_cli').value=c.nome; if(!$('#f_vendedor').value&&c.vendedor) $('#f_vendedor').value=c.vendedor; });
   $('#fvolta').onclick=$('#fcanc').onclick=()=>render();
-  $('#fsalva').onclick=tenta(async()=>{ pega(); if(!F.cliente_id&&!cliNome) return toast('Escolha o cliente',1); if(!F.itens.length) return toast('Coloque pelo menos uma peça',1);
-    if(F.itens.some(x=>!(+x.preco>0))&&!confirm('Tem peça sem preço. Lançar assim mesmo?')) return;
-    const sp=F.parcelas.reduce((s,x)=>s+(+x.valor||0),0); if(F.parcelas.length&&Math.abs(sp-total())>0.009&&!confirm(`As parcelas somam ${brl2(sp)} e o total é ${brl2(total())}. Salvar assim mesmo?`)) return;
-    const r=await api('/api/pedidos/salvar',{...F, numero:P?P.numero:null, cliente:cliNome, itens:F.itens.map(x=>({id:x.id,item_id:x.item_id,qtd:x.qtd,preco:x.preco,desconto:x.desconto})), parcelas:travado?undefined:F.parcelas});
+  $('#fsalva').onclick=tenta(async()=>{ pega(); const nn=P?null:($('#f_num').value||'').trim(); if(!P&&!/^\d+$/.test(nn)) return toast('Coloque o número do pedido (o mesmo do Sensio)',1);
+    if($('#f_cli').value.trim()!==cliNome){ cliNome=$('#f_cli').value.trim(); F.cliente_id=null; } if(!cliNome) return toast('Coloque o cliente',1); if(!F.itens.length) return toast('Coloque pelo menos uma peça',1);
+    const r=await api('/api/pedidos/salvar',{...F, numero:P?P.numero:null, numero_novo:nn, cliente:cliNome, itens:F.itens.map(x=>({id:x.id,item_id:x.item_id,qtd:x.qtd,preco:x.preco,desconto:x.desconto})), parcelas:undefined});
     toast('✓ Pedido '+r.numero+(P?' salvo':' lançado')); if(r.avisos&&r.avisos.length) setTimeout(()=>toast(r.avisos.join(' · '),1),2900);
     render(); setTimeout(()=>abrirPedido(r.numero),300); });
   desIt(); desPar();
