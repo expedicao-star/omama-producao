@@ -1140,6 +1140,17 @@ const app = {
         return json(req, { ok: true });
       }
 
+      if ((m = p.match(/^\/api\/ops\/(\d+)\/excluir$/)) && req.method === 'POST') { // apaga de vez (sem histórico): só OP aberta, sem estoque mexido e sem apontamento de gente
+        if (!usuario.admin) return json(req, { erro: 'Só admin' }, 403);
+        const op = await one(DB, 'select * from op where codigo=?', Number(m[1]));
+        if (!op || op.status !== 'aberta') return json(req, { erro: 'OP não está aberta' }, 400);
+        const mov = await one(DB, 'select count(*) n from estoque_mov where op_id=?', op.id);
+        const apt = await one(DB, 'select count(*) n from op_operacao where op_id=? and funcionario_id is not null', op.id);
+        if (mov.n || apt.n) return json(req, { erro: 'OP tem estoque mexido ou apontamento: cancela em vez de excluir' }, 400);
+        await DB.batch(['delete from op_pausa where op_operacao_id in (select id from op_operacao where op_id=?)', 'delete from op_operacao where op_id=?', 'delete from op_evento where op_id=?',
+          'delete from peca_qualidade where op_id=?', 'delete from foto where op_id=?', 'delete from op where id=?'].map(sq => DB.prepare(sq).bind(op.id)));
+        return json(req, { ok: true });
+      }
       // ---------- quem está com etapa rodando agora (pra tela de escolher pessoa)
       if (p === '/api/ocupados') return json(req, await all(DB, `select x.funcionario_id, op.codigo, t.nome from op_operacao x join op on op.id=x.op_id join operacao_tipo t on t.id=x.operacao_tipo_id
           where x.status='produzindo' and x.funcionario_id is not null`));
