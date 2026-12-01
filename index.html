@@ -2006,7 +2006,7 @@ async function faceLer(video){
   const b=r.detection.box;
   return { descritor:Array.from(r.descriptor), score:r.detection.score, tam:b.width/video.videoWidth, caixa:{x:b.x,y:b.y,w:b.width,h:b.height} };
 }
-// prova de vida (contra foto no celular): piscar os olhos + virar o rosto para um lado sorteado
+// prova de vida (contra foto no celular): tem que piscar
 async function faceVivo(video){
   if(!video||!video.videoWidth) return null;
   const r=await faceapi.detectSingleFace(video,new faceapi.TinyFaceDetectorOptions({inputSize:224,scoreThreshold:0.5})).withFaceLandmarks();
@@ -2017,24 +2017,22 @@ async function faceVivo(video){
   const b=r.detection.box; return { ear, giro, tam:b.width/video.videoWidth, caixa:{x:b.x,y:b.y,w:b.width,h:b.height} };
 }
 async function ptVivo(p, video, msg, ROST){
-  const lado=Math.random()<0.5?'esquerda':'direita', ini=Date.now(), limite=15000;
-  let etapa=0, base=0, fechou=false, semRosto=0, abertos=[];
+  // rápido: fica olhando a piscada natural (a gente pisca a cada 2–4 s). Só pede "pisque" se não piscar sozinho em 2 s. Foto parada não pisca.
+  const ini=Date.now(), limite=9000; let base=0, fechou=false, semRosto=0, abertos=[];
   const vivo=()=>S.tab==='ponto'&&$('#pfv');
   while(vivo()&&Date.now()-ini<limite){
     let r=null; try{ r=await faceVivo(video); }catch(e){}
     faceCaixa(video,r,p.nome);
-    if(!r||r.tam<0.15){ if(++semRosto>12){ msg('Perdi o rosto. Tente de novo.','bad'); return null; } continue; } semRosto=0;
-    if(etapa===0){ msg(`${p.nome}, pisque os olhos devagar 👁`,'midc');
-      if(!fechou){ if(r.ear>0.2){ abertos.push(r.ear); if(abertos.length>8) abertos.shift(); base=Math.max(...abertos); }
-        if(abertos.length>=3&&r.ear<base*0.72) fechou=true; }
-      else if(r.ear>base*0.85){ etapa=1; } }
-    else if(etapa===1){ msg(`Agora vire o rosto para a ${lado.toUpperCase()} ${lado==='esquerda'?'⬅':'➡'}`,'midc');
-      if(lado==='esquerda'?r.giro<0.33:r.giro>0.67) etapa=2; }
-    else { msg('Agora olhe de frente para a câmera','midc');
-      if(r.giro>0.4&&r.giro<0.6){ let f=null; try{ f=await faceLer(video); }catch(e){}
-        if(f&&f.tam>=0.18){ const meus=ROST.filter(x=>x.funcionario_id===p.id); const dm=Math.min(...meus.map(x=>faceDist(f.descritor,x.d)));
-          if(dm<=0.45) return { descritor:f.descritor, foto:fotoDe(video) };
-          msg('O rosto mudou no meio. Tente de novo.','bad'); return null; } } }
+    if(!r||r.tam<0.15){ if(++semRosto>10){ msg('Perdi o rosto. Tente de novo.','bad'); return null; } continue; } semRosto=0;
+    msg(Date.now()-ini<2000?`${p.nome}…`:`${p.nome}, pisque os olhos 👁`,Date.now()-ini<2000?'':'midc');
+    if(!fechou){ if(r.ear>0.2){ abertos.push(r.ear); if(abertos.length>8) abertos.shift(); base=Math.max(...abertos); }
+      if(abertos.length>=3&&r.ear<base*0.75) fechou=true; }
+    else if(r.ear>base*0.85){
+      let f=null; try{ f=await faceLer(video); }catch(e){}
+      if(f&&f.tam>=0.15){ const meus=ROST.filter(x=>x.funcionario_id===p.id); const dm=Math.min(...meus.map(x=>faceDist(f.descritor,x.d)));
+        if(dm<=0.45) return { descritor:f.descritor, foto:fotoDe(video) };
+        msg('O rosto mudou no meio. Tente de novo.','bad'); return null; }
+      fechou=false; }
   }
   if(vivo()) msg('Não deu para confirmar. Tente de novo (sem foto ou vídeo).','bad');
   return null;
@@ -2106,7 +2104,7 @@ function ptBloqueado(p, dados, depois){
   $('#mbg').onclick=null; setTimeout(()=>{ if($('.pok')) modal(''); depois(); },5000);
 }
 // tela de sucesso da batida
-function ptSucesso(r, depois, ms=3000){
+function ptSucesso(r, depois, ms=2000){
   modal(`<div class="pok"><div class="pokv">✓</div><div style="font-size:30px;font-weight:800">${esc(r.tipo)} ${esc(r.hora)}</div><div style="font-size:22px">${esc(r.nome)}</div>
     ${r.antecipada?'<p class="midc" style="font-size:18px;font-weight:700">Saída antecipada (código usado)</p>':''}${r.atraso?`<p class="midc" style="font-size:18px;font-weight:700">Atraso de ${r.atraso} min</p>`:''}${r.pausou.length?`<p class="mut" style="font-size:16px">Pausado: ${r.pausou.map(esc).join(', ')}</p>`:''}</div>`);
   setTimeout(()=>{ if($('.pok')) modal(''); depois(); },ms);
@@ -2129,9 +2127,9 @@ function ptCodigo(p, dados, enviar, depois){
     catch(e){ enviando=false; cod=''; dots(); if(e.message!=='401') toast(e.message,1); } });
 }
 function ptConfirmaRosto(p, descritor, video, depois, fotoPronta){
-  let n=3, t=null, foi=false; const foto=fotoPronta||fotoDe(video);
+  let n=2, t=null, foi=false; const foto=fotoPronta||fotoDe(video);
   modal(`<div class="pok"><div style="font-size:34px;font-weight:800">${esc(p.nome)}</div><p style="font-size:20px;margin:6px 0 18px">Vai bater: <b>${esc(p.proxima)}</b></p>
-    <div class="row" style="justify-content:center;gap:12px"><button class="btn ok" id="rok" style="font-size:20px;padding:16px 26px">✓ Bater (<span id="rn">3</span>)</button><button class="btn sec" id="rno" style="font-size:18px;padding:16px 20px">Não sou eu</button></div></div>`);
+    <div class="row" style="justify-content:center;gap:12px"><button class="btn ok" id="rok" style="font-size:20px;padding:16px 26px">✓ Bater (<span id="rn">2</span>)</button><button class="btn sec" id="rno" style="font-size:18px;padding:16px 20px">Não sou eu</button></div></div>`);
   $('#mbg').onclick=null;
   const fim=ok=>{ clearInterval(t); depois(ok); };
   const bater=async()=>{ if(foi) return; foi=true; clearInterval(t);
