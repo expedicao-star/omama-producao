@@ -189,6 +189,7 @@ const ROTULO_BATIDA = ['Entrada', 'Saída almoço', 'Volta almoço', 'Saída'];
 const rotuloBatida = (i, livre) => livre ? (i % 2 ? 'Saída' : 'Entrada') : ROTULO_BATIDA[i] || (i % 2 ? 'Saída extra' : 'Entrada extra');
 // voz do ElevenLabs (chave no Cloudflare: secret ELEVENLABS_API_KEY; a voz se troca em Ponto → Configurar)
 const VOZ_PADRAO = 'EXAVITQu4vr4xnSDxMaL'; // Sarah (feminina, pronta do ElevenLabs)
+const VOZ_MODELO = 'eleven_v3', VOZ_TOM = '[warmly]'; // trocar o tom = gera tudo de novo (a chave do áudio guardado inclui modelo e tom)
 const VOZ_FRASE = { dia: 'Bom dia', tarde: 'Boa tarde', noite: 'Boa noite', almoco: 'Bom almoço', trabalho: 'Bom trabalho', descanso: 'Bom descanso' };
 const pinHash = (id, pin) => sha256('omama-ponto:' + id + ':' + pin);
 const codHash = (id, data, cod) => sha256('omama-saida:' + id + ':' + data + ':' + cod);
@@ -932,13 +933,12 @@ const app = {
       }
       if (p === '/api/ponto/voz' || p === '/api/ponto/voz/gerar') { // voz do ElevenLabs ao bater: "Bom dia" + "Gizele" em dois áudios (gasta pouco crédito); cada pedaço é gerado uma vez e fica guardado
         const vozId = ((await one(DB, "select v from ponto_param where k='voz_id'")) || {}).v || VOZ_PADRAO;
-        const gerar = async (txt, antes) => { const chave = vozId + '|' + txt;
+        const gerar = async (txt, antes) => { const chave = vozId + '|' + VOZ_MODELO + '|' + VOZ_TOM + '|' + txt;
           const c = await one(DB, 'select audio from ponto_voz where chave=?', chave); if (c) return c.audio;
           if (!env.ELEVENLABS_API_KEY) return null;
           const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(vozId)}?output_format=mp3_44100_64`, { method: 'POST',
             headers: { 'xi-api-key': env.ELEVENLABS_API_KEY, 'Content-Type': 'application/json', Accept: 'audio/mpeg' },
-            body: JSON.stringify({ text: txt, model_id: 'eleven_multilingual_v2', language_code: 'pt', ...(antes ? { previous_text: antes } : {}),
-              voice_settings: { stability: 0.8, similarity_boost: 0.75, style: 0, use_speaker_boost: true } }) }); // tom calmo e profissional (pedido 01/12: nada de gritar o nome)
+            body: JSON.stringify({ text: VOZ_TOM + ' ' + txt, model_id: VOZ_MODELO, voice_settings: { stability: 0.5 } }) }); // v3 entende a etiqueta de tom ([warmly]); tom calmo e simpático, sem gritar o nome (pedido 01/12)
           if (!r.ok) throw new Error('ElevenLabs: ' + r.status + ' ' + (await r.text()).slice(0, 200));
           const u8 = new Uint8Array(await r.arrayBuffer()); let bin = ''; for (let i = 0; i < u8.length; i += 0x8000) bin += String.fromCharCode(...u8.subarray(i, i + 0x8000));
           const audio = 'data:audio/mpeg;base64,' + btoa(bin);
@@ -955,7 +955,7 @@ const app = {
         if (!env.ELEVENLABS_API_KEY) return json(req, { erro: 'Falta a chave ELEVENLABS_API_KEY no Cloudflare' }, 400);
         const nomes = [...new Set((await all(DB, 'select nome from funcionario where ativo=1')).map(f => primeiro(f.nome)).filter(Boolean))];
         const todos = [...Object.values(VOZ_FRASE).map(x => x + ','), ...nomes.map(n => n + '.')];
-        const tem = new Set((await all(DB, 'select chave from ponto_voz')).map(r => r.chave)), faltam = todos.filter(x => !tem.has(vozId + '|' + x));
+        const tem = new Set((await all(DB, 'select chave from ponto_voz')).map(r => r.chave)), faltam = todos.filter(x => !tem.has(vozId + '|' + VOZ_MODELO + '|' + VOZ_TOM + '|' + x));
         try { for (const t of faltam.slice(0, 8)) await gerar(t, /\.$/.test(t) ? 'Bom dia,' : null); } catch (e) { return json(req, { erro: e.message }, 502); }
         return json(req, { total: todos.length, faltam: Math.max(0, faltam.length - 8) });
       }
