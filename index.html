@@ -94,6 +94,7 @@ th{color:var(--mut);font-weight:600;font-size:11px;text-transform:uppercase;lett
 .pok{text-align:center;padding:30px 10px}.pokv{font-size:80px;color:var(--ok);font-weight:800;line-height:1}
 .pbat{display:inline-block;background:var(--card2);border-radius:8px;padding:2px 7px;margin:1px;font-variant-numeric:tabular-nums;cursor:pointer;font-weight:600}.pbat.anu{text-decoration:line-through;opacity:.5}
 .ptab{width:100%;margin-top:10px;font-size:13px}.ptab td,.ptab th{padding:3px 6px}.pass{justify-content:space-around;margin-top:46px;display:none}.pass div{border-top:1px solid #000;width:240px;text-align:center;padding-top:4px;font-size:12px}
+.pface{margin-top:10px}.pcamg{max-height:none;max-width:560px;margin:0 auto}.pfmsg{position:absolute;left:0;right:0;bottom:0;background:#241d33cc;color:#fff;font-size:20px;font-weight:700;padding:12px;text-align:center}.pfmsg.bad{background:#d2453bdd}.pfmsg.midc{background:#d49a1fdd}.pfmsg.ok{background:#2f9e5bdd}
 .pesp{margin-top:12px}@media print{.pesp{break-after:page;border:0;padding:0}.pass{display:flex}}
 </style>
 </head>
@@ -1956,49 +1957,124 @@ async function tFuncionarios(){
     $('#eg').onclick=tenta(async()=>{ await api('/api/funcionarios/'+f.id,{nome:$('#en').value,setor_id:+$('#es').value||null,ativo:$('#ea').checked}); B=await api('/api/base'); toast('Salvo'); modal(''); tFuncionarios(); }); });
 }
 
-// ===== relógio de ponto (tablet): toca no nome, câmera tira a foto, digita o PIN
-let PT_REL=null, PT_Q=null, PT_CAM=null;
+// ===== reconhecimento facial (face-api no navegador; modelos do CDN, ficam no cache do tablet)
+const FACE_URL='https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/';
+let FACE_OK=null;
+function faceCarregar(){
+  if(FACE_OK) return FACE_OK;
+  FACE_OK=new Promise((res,rej)=>{ const s=document.createElement('script'); s.src=FACE_URL+'dist/face-api.js'; s.onload=res; s.onerror=()=>rej(new Error('Não consegui baixar o reconhecimento facial (internet?)')); document.head.appendChild(s); })
+    .then(()=>Promise.all([faceapi.nets.tinyFaceDetector.loadFromUri(FACE_URL+'model'),faceapi.nets.faceLandmark68TinyNet.loadFromUri(FACE_URL+'model'),faceapi.nets.faceRecognitionNet.loadFromUri(FACE_URL+'model')]))
+    .catch(e=>{ FACE_OK=null; throw e; });
+  return FACE_OK;
+}
+// lê um rosto do vídeo: {descritor, caixa, tamanho} ou null
+async function faceLer(video){
+  if(!video||!video.videoWidth) return null;
+  const r=await faceapi.detectSingleFace(video,new faceapi.TinyFaceDetectorOptions({inputSize:320,scoreThreshold:0.55})).withFaceLandmarks(true).withFaceDescriptor();
+  if(!r) return null;
+  return { descritor:Array.from(r.descriptor), score:r.detection.score, tam:r.detection.box.width/video.videoWidth };
+}
+const faceDist=(a,b)=>{ let s=0; for(let i=0;i<128;i++){ const t=a[i]-b[i]; s+=t*t; } return Math.sqrt(s); };
+const fotoDe=(v,w=320)=>{ if(!v||!v.videoWidth) return null; const c=document.createElement('canvas'); c.width=w; c.height=Math.round(w*v.videoHeight/v.videoWidth); c.getContext('2d').drawImage(v,0,0,c.width,c.height); return c.toDataURL('image/jpeg',0.6); };
+async function camLigar(video){ const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:640},height:{ideal:480}},audio:false}); video.srcObject=s; await video.play().catch(()=>{}); return s; }
+
+// ===== relógio de ponto (tablet): a pessoa olha pra câmera e o sistema reconhece; PIN fica de reserva
+let PT_REL=null, PT_Q=null, PT_CAM=null, PT_LOOP=null;
 const ptPararCam=()=>{ if(PT_CAM){ PT_CAM.getTracks().forEach(t=>t.stop()); PT_CAM=null; } };
 const ptMin=m=>{ const s=m<0?'-':m>0?'+':''; m=Math.abs(Math.round(m||0)); return s+Math.floor(m/60)+'h'+String(m%60).padStart(2,'0'); };
 const ptHoras=m=>{ m=Math.round(m||0); return Math.floor(m/60)+'h'+String(m%60).padStart(2,'0'); };
 async function tPonto(){
-  clearInterval(PT_REL); clearInterval(PT_Q);
+  clearInterval(PT_REL); clearInterval(PT_Q); clearTimeout(PT_LOOP); ptPararCam();
   app.innerHTML=`<div class="ptopo"><div><div id="pclk" class="pclk"></div><div id="pdt" class="mut" style="font-size:16px"></div></div><button class="btn sec sm noprint" id="pfs">⛶ Tela cheia</button></div>
-    <p class="mut" style="font-size:16px">Toque no seu nome para bater o ponto.</p><div id="pgr" class="pgrid vazio">Carregando…</div>`;
-  const rel=()=>{ if(S.tab!=='ponto'||!$('#pclk')){ clearInterval(PT_REL); clearInterval(PT_Q); return; } const d=new Date(); $('#pclk').textContent=d.toLocaleTimeString('pt-BR'); $('#pdt').textContent=d.toLocaleDateString('pt-BR',{weekday:'long',day:'2-digit',month:'long'}); };
+    <div class="pface"><div class="pcam pcamg"><video id="pfv" autoplay playsinline muted></video><div id="pfm" class="pfmsg">Ligando a câmera…</div></div></div>
+    <p class="mut" style="font-size:15px;margin-top:14px">Não reconheceu? Toque no seu nome e use o PIN.</p><div id="pgr" class="pgrid vazio">Carregando…</div>`;
+  const vivo=()=>S.tab==='ponto'&&$('#pclk');
+  const rel=()=>{ if(!vivo()){ clearInterval(PT_REL); clearInterval(PT_Q); clearTimeout(PT_LOOP); ptPararCam(); return; } const d=new Date(); $('#pclk').textContent=d.toLocaleTimeString('pt-BR'); $('#pdt').textContent=d.toLocaleDateString('pt-BR',{weekday:'long',day:'2-digit',month:'long'}); };
   rel(); PT_REL=setInterval(rel,1000);
   $('#pfs').onclick=()=>{ if(document.fullscreenElement){ document.exitFullscreen(); return; } document.body.classList.add('tv'); (document.documentElement.requestFullscreen||(()=>Promise.resolve())).call(document.documentElement).catch(()=>{}); };
   document.onfullscreenchange=()=>{ if(!document.fullscreenElement&&S.tab==='ponto') document.body.classList.remove('tv'); };
-  const carregar=async()=>{ if(S.tab!=='ponto'||!$('#pgr')) return; let d; try{ d=await api('/api/ponto/quadro'); }catch(e){ return; } if(!$('#pgr')||$('#modal').innerHTML) return;
+  let Q={pessoas:[]}, ROST=[], pausa=false;
+  const carregar=async()=>{ if(!vivo()) return; try{ [Q,ROST]=await Promise.all([api('/api/ponto/quadro'),api('/api/ponto/rostos')]); }catch(e){ return; } if(!$('#pgr')) return;
     $('#pgr').className='pgrid';
-    $('#pgr').innerHTML=d.pessoas.map(p=>{ const u=p.batidas[p.batidas.length-1]; const st=!p.tem_pin?['sem PIN: fale com o administrador','#bbb']:!p.batidas.length?['ainda não bateu','var(--line)']:p.dentro?['trabalhando desde '+u,'var(--ok)']:p.batidas.length===2?['no almoço desde '+u,'var(--mid)']:['saiu '+u,'var(--mut)'];
-      return `<button class="pbt" data-p="${p.id}" style="border-left-color:${st[1]};${p.tem_pin?'':'opacity:.5'}"><b>${esc(p.nome)}</b><small>${esc(st[0])}</small></button>`; }).join('')||'<div class="vazio">Nenhum funcionário ativo.</div>';
-    $('#pgr').querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{ const p=d.pessoas.find(x=>x.id===+b.dataset.p); if(!p.tem_pin) return toast(p.nome+' ainda não tem PIN. Peça ao administrador (Ponto e banco de horas → Configurar).',1); ptBater(p,carregar); }); };
+    $('#pgr').innerHTML=Q.pessoas.map(p=>{ const u=p.batidas[p.batidas.length-1], usa=p.tem_pin||p.tem_rosto; const st=!usa?['não usa o ponto','#bbb']:!p.batidas.length?['ainda não bateu','var(--line)']:p.dentro?['trabalhando desde '+u,'var(--ok)']:p.batidas.length===2?['no almoço desde '+u,'var(--mid)']:['saiu '+u,'var(--mut)'];
+      return `<button class="pbt" data-p="${p.id}" style="border-left-color:${st[1]};${usa?'':'opacity:.5'}"><b>${esc(p.nome)}</b><small>${esc(st[0])}${p.tem_rosto?'':usa?' · sem rosto':''}</small></button>`; }).join('')||'<div class="vazio">Nenhum funcionário ativo.</div>';
+    $('#pgr').querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{ const p=Q.pessoas.find(x=>x.id===+b.dataset.p); if(!p.tem_pin) return toast(p.nome+' não tem PIN. Bata pelo rosto ou peça um PIN ao administrador.',1); pausa=true; ptBater(p,()=>{ pausa=false; carregar(); }); }); };
   await carregar(); PT_Q=setInterval(carregar,60000);
+  const msg=(t,c)=>{ const e=$('#pfm'); if(e){ e.textContent=t; e.className='pfmsg'+(c?' '+c:''); } };
+  try{ PT_CAM=await camLigar($('#pfv')); }catch(e){ return msg('Câmera não ligou. Libere a câmera no navegador ou use o PIN.','bad'); }
+  msg('Carregando o reconhecimento…');
+  try{ await faceCarregar(); }catch(e){ return msg(e.message+' Use o PIN.','bad'); }
+  let cand=null, seguidos=0; const recente={};
+  const passo=async()=>{ if(!vivo()) return;
+    if(pausa||$('#modal').innerHTML){ PT_LOOP=setTimeout(passo,500); return; }
+    if(!ROST.length){ msg('Ninguém tem rosto cadastrado ainda (Ponto e banco de horas → Configurar).'); PT_LOOP=setTimeout(passo,3000); return; }
+    let r=null; try{ r=await faceLer($('#pfv')); }catch(e){}
+    if(!r){ cand=null; seguidos=0; msg('Olhe para a câmera'); }
+    else if(r.tam<0.18){ cand=null; seguidos=0; msg('Chegue mais perto','midc'); }
+    else { let best=null; for(const x of ROST){ const d=faceDist(r.descritor,x.d); if(!best||d<best.d) best={id:x.funcionario_id,d}; }
+      if(!best||best.d>0.45){ cand=null; seguidos=0; msg('Rosto não reconhecido. Fique de frente, com luz no rosto.','midc'); }
+      else if(recente[best.id]&&Date.now()-recente[best.id]<60000){ msg('Ponto já batido agora há pouco ✓','ok'); }
+      else { seguidos=cand===best.id?seguidos+1:1; cand=best.id; msg('Reconhecendo…');
+        if(seguidos>=2){ const p=Q.pessoas.find(x=>x.id===best.id); cand=null; seguidos=0;
+          if(p){ pausa=true; await ptConfirmaRosto(p,r.descritor,$('#pfv'),ok=>{ if(ok) recente[p.id]=Date.now(); pausa=false; carregar(); }); } } } }
+    PT_LOOP=setTimeout(passo,350); };
+  msg('Olhe para a câmera'); passo();
+}
+function ptConfirmaRosto(p, descritor, video, depois){
+  let n=3, t=null, foi=false; const foto=fotoDe(video);
+  modal(`<div class="pok"><div style="font-size:34px;font-weight:800">${esc(p.nome)}</div><p style="font-size:20px;margin:6px 0 18px">Vai bater: <b>${esc(p.proxima)}</b></p>
+    <div class="row" style="justify-content:center;gap:12px"><button class="btn ok" id="rok" style="font-size:20px;padding:16px 26px">✓ Bater (<span id="rn">3</span>)</button><button class="btn sec" id="rno" style="font-size:18px;padding:16px 20px">Não sou eu</button></div></div>`);
+  $('#mbg').onclick=null;
+  const fim=ok=>{ clearInterval(t); depois(ok); };
+  const bater=async()=>{ if(foi) return; foi=true; clearInterval(t);
+    try{ const r=await api('/api/ponto/bater',{funcionario_id:p.id,descritor,foto});
+      modal(`<div class="pok"><div class="pokv">✓</div><div style="font-size:30px;font-weight:800">${esc(r.tipo)} ${esc(r.hora)}</div><div style="font-size:22px">${esc(r.nome)}</div>
+        ${r.atraso?`<p class="midc" style="font-size:18px;font-weight:700">Atraso de ${r.atraso} min</p>`:''}${r.pausou.length?`<p class="mut" style="font-size:16px">Pausado: ${r.pausou.map(esc).join(', ')}</p>`:''}</div>`);
+      setTimeout(()=>{ if($('.pok')) modal(''); fim(true); },3000);
+    }catch(e){ modal(''); if(e.message!=='401') toast(e.message,1); fim(false); } };
+  $('#rok').onclick=bater; $('#rno').onclick=()=>{ clearInterval(t); modal(''); setTimeout(()=>fim(false),2500); };
+  t=setInterval(()=>{ n--; if($('#rn')) $('#rn').textContent=n; if(n<=0) bater(); },1000);
 }
 async function ptBater(p, depois){
   let pin='';
   modal(`<div class="row" style="justify-content:space-between"><h2 style="margin:0">${esc(p.nome)}</h2><button class="btn sec sm" id="px">Cancelar</button></div>
     <p style="font-size:18px;margin:6px 0 10px">Vai bater: <b>${esc(p.proxima)}</b></p>
-    <div class="pcam"><video id="pv" autoplay playsinline muted></video><div id="pcm" class="mut">Ligando a câmera…</div></div>
     <div id="pdots" class="pdots"></div><div class="pkey">${[1,2,3,4,5,6,7,8,9,'⌫',0,'✓'].map(k=>`<button data-k="${k}" class="${k==='✓'?'ok':''}">${k}</button>`).join('')}</div>`);
-  const fechar=()=>{ ptPararCam(); modal(''); };
+  const fechar=()=>{ modal(''); depois(); };
   $('#px').onclick=fechar; $('#mbg').onclick=null;
   const dots=()=>$('#pdots').innerHTML=pin?'●'.repeat(pin.length):'<span class="mut">Digite seu PIN</span>'; dots();
-  try{ PT_CAM=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:640},height:{ideal:480}},audio:false}); $('#pv').srcObject=PT_CAM; $('#pcm').textContent=''; }
-  catch(e){ $('#pcm').textContent='Câmera não ligou: a batida vai sem foto.'; }
-  const foto=()=>{ const v=$('#pv'); if(!PT_CAM||!v||!v.videoWidth) return null; const c=document.createElement('canvas'), w=320; c.width=w; c.height=Math.round(w*v.videoHeight/v.videoWidth); c.getContext('2d').drawImage(v,0,0,c.width,c.height); return c.toDataURL('image/jpeg',0.6); };
   let enviando=false;
   $('#modal').querySelectorAll('[data-k]').forEach(b=>b.onclick=async()=>{ const k=b.dataset.k;
     if(k==='⌫'){ pin=pin.slice(0,-1); return dots(); }
     if(k!=='✓'){ if(pin.length<6) pin+=k; return dots(); }
     if(enviando) return; if(pin.length<4) return toast('O PIN tem pelo menos 4 números',1);
     enviando=true;
-    try{ const r=await api('/api/ponto/bater',{funcionario_id:p.id,pin,foto:foto()}); ptPararCam();
+    try{ const r=await api('/api/ponto/bater',{funcionario_id:p.id,pin,foto:fotoDe($('#pfv'))});
       modal(`<div class="pok"><div class="pokv">✓</div><div style="font-size:30px;font-weight:800">${esc(r.tipo)} ${esc(r.hora)}</div><div style="font-size:22px">${esc(r.nome)}</div>
         ${r.atraso?`<p class="midc" style="font-size:18px;font-weight:700">Atraso de ${r.atraso} min</p>`:''}${r.pausou.length?`<p class="mut" style="font-size:16px">Pausado: ${r.pausou.map(esc).join(', ')}</p>`:''}${r.sem_foto?'<p class="mut">Sem foto</p>':''}</div>`);
       setTimeout(()=>{ if($('.pok')) modal(''); depois(); },3500);
     }catch(e){ enviando=false; pin=''; dots(); if(e.message!=='401') toast(e.message,1); } });
+}
+// cadastro do rosto (Configurar): 5 leituras com a pessoa de frente
+async function ptCadRosto(p, depois){
+  let cam=null, parar=false;
+  modal(`<h2 style="margin-top:0">Rosto de ${esc(p.nome)}</h2><p class="mut">De frente para a câmera, com luz no rosto, sem boné nem óculos escuros. Melhor fazer no próprio tablet da fábrica, no lugar onde ele vai ficar.</p>
+    <div class="pcam pcamg"><video id="cv" autoplay playsinline muted></video><div id="cm" class="pfmsg">Ligando a câmera…</div></div>
+    <div class="row" style="margin-top:12px"><button class="btn" id="cgo" disabled>Cadastrar rosto</button><button class="btn sec" id="cx">Voltar</button></div>`);
+  const sair=()=>{ parar=true; if(cam) cam.getTracks().forEach(t=>t.stop()); modal(''); };
+  $('#cx').onclick=sair; $('#mbg').onclick=null;
+  const msg=(t,c)=>{ if($('#cm')){ $('#cm').textContent=t; $('#cm').className='pfmsg'+(c?' '+c:''); } };
+  try{ cam=await camLigar($('#cv')); msg('Carregando o reconhecimento…'); await faceCarregar(); }catch(e){ return msg(e.message||'Câmera não ligou','bad'); }
+  if(parar) return; msg('Pronto. Toque em Cadastrar rosto.'); $('#cgo').disabled=false;
+  $('#cgo').onclick=async()=>{ $('#cgo').disabled=true; const ds=[]; let tent=0, foto=null;
+    while(ds.length<5&&tent<40&&!parar){ tent++; msg(`Lendo o rosto… ${ds.length}/5 (mexa a cabeça devagar)`);
+      let r=null; try{ r=await faceLer($('#cv')); }catch(e){}
+      if(r&&r.tam>=0.18&&r.score>0.7){ ds.push(r.descritor.map(x=>Math.round(x*1e5)/1e5)); if(!foto) foto=fotoDe($('#cv')); }
+      await new Promise(z=>setTimeout(z,300)); }
+    if(parar) return;
+    if(ds.length<5){ msg('Não consegui ler o rosto direito. Chegue mais perto, com luz de frente, e tente de novo.','bad'); $('#cgo').disabled=false; return; }
+    try{ await api('/api/ponto/rosto',{funcionario_id:p.id,descritores:ds,foto}); toast('Rosto de '+p.nome+' cadastrado'); sair(); depois(); }
+    catch(e){ msg(e.message,'bad'); $('#cgo').disabled=false; } };
 }
 
 // ===== ponto e banco de horas (gestão): Hoje, Espelho do mês, Banco de horas, Configurar
@@ -2010,7 +2086,7 @@ async function tPontoAdm(){
   $('#psb').querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{ S.psub=b.dataset.s; tPontoAdm(); });
   await ({dia:ptDia,espelho:ptEspelho,banco:ptBanco,config:ptConfig})[S.psub]();
 }
-const ptBat=(b,clic)=>`<span class="pbat ${b.anulado?'anu':''}" ${clic?`data-b="${b.id}"`:''} title="${esc((b.anulado?'Anulada: '+(b.anulado_obs||''):b.tipo)+(b.origem==='ajuste'?' · ajuste de '+(b.por||'')+': '+(b.obs||''):''))}">${b.hora}${b.origem==='ajuste'?'✎':''}${b.foto?' 📷':''}</span>`;
+const ptBat=(b,clic)=>`<span class="pbat ${b.anulado?'anu':''}" ${clic?`data-b="${b.id}"`:''} title="${esc((b.anulado?'Anulada: '+(b.anulado_obs||''):b.tipo)+(b.origem==='ajuste'?' · ajuste de '+(b.por||'')+': '+(b.obs||''):b.obs?' · '+b.obs:''))}">${b.hora}${b.origem==='ajuste'?'✎':''}${b.foto?' 📷':''}</span>`;
 function ptVerBatida(b, pessoa, depois){
   modal(`<h2 style="margin-top:0">${esc(pessoa)} · ${esc(b.tipo)} ${b.hora}</h2><div id="pfo" class="mut">${b.foto?'Carregando foto…':'Sem foto.'}</div>
     ${b.origem==='ajuste'?`<p>Ajuste lançado por <b>${esc(b.por||'')}</b>: ${esc(b.obs||'')}</p>`:''}${b.anulado?`<p class="bad">Anulada: ${esc(b.anulado_obs||'')}</p>`:''}
@@ -2044,7 +2120,7 @@ async function ptDia(){
       <td class="n ${p.atraso>d.tolerancia?'midc':''}">${p.atraso>d.tolerancia?p.atraso+' min':''}</td><td class="n ${p.saldo<0?'bad':p.saldo>0?'ok':''}">${p.hoje||!p.util&&!p.batidas.length?'':ptMin(p.saldo)}</td>
       <td class="n"><button class="btn sec sm" data-aj="${p.id}">+ Batida</button></td></tr>`; }).join('')}</table>
     <p class="mut">✎ = ajuste lançado à mão · 📷 = tem foto (clique na hora para ver ou anular). Saldo dentro da tolerância conta como zero.</p></div>
-    ${nao.length?`<p class="mut">Não usam o ponto (sem PIN): ${nao.map(p=>esc(p.nome)).join(', ')}</p>`:''}`;
+    ${nao.length?`<p class="mut">Não usam o ponto (sem rosto nem PIN): ${nao.map(p=>esc(p.nome)).join(', ')}</p>`:''}`;
   $('#pl').querySelectorAll('[data-b]').forEach(e=>e.onclick=()=>{ const p=usa.find(x=>x.batidas.some(b=>b.id===+e.dataset.b)); ptVerBatida(p.batidas.find(b=>b.id===+e.dataset.b),p.nome,ptDia); });
   $('#pl').querySelectorAll('[data-aj]').forEach(e=>e.onclick=()=>ptAjuste(usa.find(x=>x.id===+e.dataset.aj),S.pdia,ptDia));
 }
@@ -2063,7 +2139,7 @@ async function ptEspelho(){
       return `<tr style="${!x.util&&!v.length?'color:var(--mut)':''}"><td>${x.data.slice(8)} ${DSEM[x.dow]}</td>${[...Array(mx)].map((_,i)=>`<td>${v[i]?v[i].hora+(v[i].origem==='ajuste'?'✎':''):''}</td>`).join('')}
       <td class="n">${v.length?ptHoras(x.trabalhado):''}</td><td class="n">${x.previsto?ptHoras(x.previsto):''}</td><td class="n ${x.saldo<0?'bad':x.saldo>0?'ok':''}">${x.fora_periodo||x.hoje||(!x.previsto&&!v.length)?'':ptMin(x.saldo)}</td><td class="mut">${esc(oc)}</td></tr>`; }).join('')}</table>
     <div class="row" style="gap:22px;margin-top:10px;font-size:14px"><span>Trabalhado <b>${ptHoras(p.tot.trabalhado)}</b></span><span>Previsto <b>${ptHoras(p.tot.previsto)}</b></span><span class="ok">Horas extras <b>${ptHoras(p.tot.extra)}</b></span><span class="bad">Horas faltando <b>${ptHoras(p.tot.falta)}</b></span><span>Saldo do mês <b>${ptMin(p.tot.saldo)}</b></span><span>Banco acumulado <b>${ptMin(p.banco)}</b></span><span>Faltas <b>${p.tot.faltas}</b> · Atrasos <b>${p.tot.atrasos}</b></span></div>
-    <div class="row pass"><div>${esc(p.nome)}</div><div>OMAMA</div></div></div>`; }).join('')||'<div class="card vazio">Ninguém usa o ponto ainda. Defina os PINs em Configurar.</div>';
+    <div class="row pass"><div>${esc(p.nome)}</div><div>OMAMA</div></div></div>`; }).join('')||'<div class="card vazio">Ninguém usa o ponto ainda. Cadastre os rostos em Configurar.</div>';
 }
 async function ptBanco(){
   S.pmes=S.pmes||hojeISO().slice(0,7);
@@ -2087,8 +2163,8 @@ async function ptConfig(){
       <label>Ponto começou em <input type="date" id="cini" value="${c.inicio}"></label></div>
     <label class="row" style="margin-top:10px;gap:6px"><input type="checkbox" id="ctr" ${c.trava?'checked':''}> <b>Trava na produção:</b> quem usa o ponto só inicia etapa se estiver com o ponto batido (não deixa iniciar antes da entrada nem no almoço)</label>
     <div class="row" style="margin-top:12px"><button class="btn" id="csv">Salvar</button></div></div>
-    <h2>PIN de cada pessoa</h2><div class="card"><p class="mut">Só quem tem PIN usa o ponto (e entra na assiduidade automática). O PIN é guardado embaralhado: se a pessoa esquecer, defina um novo.</p><table>
-    ${c.pessoas.map(p=>`<tr><td><b>${esc(p.nome)}</b> <span class="mut">${esc(p.setor||'')}</span></td><td>${p.tem_pin?'<span class="tag t-produzindo">tem PIN</span>':'<span class="tag t-pendente">sem PIN</span>'}</td><td class="n"><button class="btn sec sm" data-pin="${p.id}">${p.tem_pin?'Trocar PIN':'Definir PIN'}</button>${p.tem_pin?` <button class="btn sec sm" data-rm="${p.id}">Tirar do ponto</button>`:''}</td></tr>`).join('')}</table></div>`;
+    <h2>Rosto e PIN de cada pessoa</h2><div class="card"><p class="mut">Quem tem rosto cadastrado bate o ponto só olhando para a câmera. O PIN é opcional, de reserva para quando o rosto não for reconhecido. Só quem tem rosto ou PIN usa o ponto (e entra na assiduidade automática).</p><table>
+    ${c.pessoas.map(p=>`<tr><td><b>${esc(p.nome)}</b> <span class="mut">${esc(p.setor||'')}</span></td><td>${p.tem_rosto?'<span class="tag t-produzindo">rosto ✓</span>':'<span class="tag t-pendente">sem rosto</span>'} ${p.tem_pin?'<span class="tag t-produzindo">PIN ✓</span>':''}</td><td class="n"><button class="btn sm" data-ros="${p.id}">${p.tem_rosto?'Refazer rosto':'Cadastrar rosto'}</button> ${p.tem_rosto?`<button class="btn sec sm" data-rx="${p.id}">Apagar rosto</button> `:''}<button class="btn sec sm" data-pin="${p.id}">${p.tem_pin?'Trocar PIN':'Definir PIN'}</button>${p.tem_pin?` <button class="btn sec sm" data-rm="${p.id}">Tirar PIN</button>`:''}</td></tr>`).join('')}</table></div>`;
   const horas=()=>$('#pc').querySelectorAll('[data-d]').forEach(tr=>{ const v=k=>tr.querySelector(`[data-k="${k}"]`).value, m=s=>s?+s.slice(0,2)*60+ +s.slice(3):null;
     const t=v('entrada')&&v('saida')?m(v('saida'))-m(v('entrada'))-(v('saida_almoco')&&v('volta_almoco')?m(v('volta_almoco'))-m(v('saida_almoco')):0):0; tr.querySelector('[data-h]').textContent=t?ptHoras(t):'folga'; });
   horas(); $('#pc').querySelectorAll('[data-k]').forEach(i=>i.oninput=horas);
@@ -2099,7 +2175,9 @@ async function ptConfig(){
       <div class="row" style="margin-top:12px"><button class="btn" id="nok">Salvar</button><button class="btn sec" id="nv">Voltar</button></div>`);
     $('#npin').focus(); $('#nv').onclick=()=>modal('');
     $('#nok').onclick=tenta(async()=>{ await api('/api/ponto/pin',{funcionario_id:p.id,pin:$('#npin').value.trim()}); toast('PIN salvo'); modal(''); ptConfig(); }); });
-  $('#pc').querySelectorAll('[data-rm]').forEach(b=>b.onclick=tenta(async()=>{ const p=c.pessoas.find(x=>x.id===+b.dataset.rm); if(!confirm(`Tirar ${p.nome} do ponto? O PIN é apagado; as batidas antigas ficam guardadas.`)) return; await api('/api/ponto/pin',{funcionario_id:p.id,pin:''}); toast('Feito'); ptConfig(); }));
+  $('#pc').querySelectorAll('[data-ros]').forEach(b=>b.onclick=()=>ptCadRosto(c.pessoas.find(x=>x.id===+b.dataset.ros),ptConfig));
+  $('#pc').querySelectorAll('[data-rx]').forEach(b=>b.onclick=tenta(async()=>{ const p=c.pessoas.find(x=>x.id===+b.dataset.rx); if(!confirm(`Apagar o rosto de ${p.nome}?`)) return; await api('/api/ponto/rosto',{funcionario_id:p.id,apagar:true}); toast('Rosto apagado'); ptConfig(); }));
+  $('#pc').querySelectorAll('[data-rm]').forEach(b=>b.onclick=tenta(async()=>{ const p=c.pessoas.find(x=>x.id===+b.dataset.rm); if(!confirm(`Apagar o PIN de ${p.nome}? As batidas antigas ficam guardadas.`)) return; await api('/api/ponto/pin',{funcionario_id:p.id,pin:''}); toast('Feito'); ptConfig(); }));
 }
 
 // ===== assiduidade (só lança faltas e atrasos; quem não tem lançamento estava presente)
