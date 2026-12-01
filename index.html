@@ -17,6 +17,7 @@ header .logo{height:22px;width:auto;display:block}
 header .sub{font-size:13px;letter-spacing:.25em;font-weight:600;color:#fff;opacity:.85;border:0;border-left:1px solid #ffffff80;padding:0 0 0 12px;background:none;font-family:inherit;cursor:default}
 header .sub.troca{cursor:pointer;opacity:1}header .sub.troca:after{content:' ⇄';letter-spacing:0;opacity:.8}header .sub.troca:hover{text-decoration:underline}
 body.fin header{background:#5b3fb3}
+body.com header{background:#2e7d6b}
 header h1{font-size:17px;margin:0;letter-spacing:.08em}
 header h1 span{color:#e6d4f2;font-weight:500}
 header .mut{color:#fff;opacity:.85}
@@ -166,9 +167,9 @@ async function iniciar(){
   document.body.classList.add('logado'); menu(); render();
 }
 // ===== menu lateral em grupos que abrem e fecham (igual Sensio)
-const MENU=[['Comercial',[['com','◆','Fila de pedidos'],['ped','✉','Pedidos'],['cli','☺','Clientes'],['exp','⇪','Expedição'],['com_acomp','☎','Acompanhamento cliente'],['com_est','▤','Estoque pra venda']]],['Produção',[['painel','◉','Painel'],['mapa','⇢','Mapa da fábrica'],['custo','$','Custo e output'],['fila','⚒','Setores'],['ops','▦','OPs'],['qual','★','Qualidade']]],['Estoque',[['estoque','▤','Estoque'],['ent','⇩','Entrada de madeira'],['inv','☑','Inventário'],['ins','◍','Insumos'],['defeitos','⚠','Defeitos'],['itens','◫','Itens']]],['Pessoas',[['func','☺','Funcionários'],['ponto','⏱','Relógio de ponto'],['pontoadm','◷','Ponto e banco de horas'],['assid','✓','Assiduidade']]],['Relatórios',[['rel','▮▮','Produção'],['apont','?','Apontamentos estranhos'],['efic','↗','Eficiência'],['sem','▤','Semana']]]];
+const MENU=[['Comercial',[['com','◆','Fila de pedidos'],['ped','✉','Pedidos'],['cli','☺','Clientes'],['com_acomp','☎','Acompanhamento cliente'],['com_est','▤','Estoque pra venda']]],['Produção',[['painel','◉','Painel'],['mapa','⇢','Mapa da fábrica'],['custo','$','Custo e output'],['fila','⚒','Setores'],['ops','▦','OPs'],['qual','★','Qualidade'],['exp','⇪','Expedição']]],['Estoque',[['estoque','▤','Estoque'],['ent','⇩','Entrada de madeira'],['inv','☑','Inventário'],['ins','◍','Insumos'],['defeitos','⚠','Defeitos'],['itens','◫','Itens']]],['Pessoas',[['func','☺','Funcionários'],['ponto','⏱','Relógio de ponto'],['pontoadm','◷','Ponto e banco de horas'],['assid','✓','Assiduidade']]],['Relatórios',[['rel','▮▮','Produção'],['apont','?','Apontamentos estranhos'],['efic','↗','Eficiência'],['sem','▤','Semana']]]];
 const MENU_FIN=[['Financeiro',[['resumo','◉','Resumo'],['cob','☎','Cobrança'],['lanc','☰','Lançamentos'],['fluxo','↗','Fluxo de caixa'],['dre','▤','DRE'],['conc','⇆','Conciliação'],['cad','◫','Contas e categorias']]]];
-const MENU_PERM=[['Comercial',[['com','◆','Fila de pedidos (mudar ordem e prazo), acompanhamento e estoque pra venda'],['ped','✉','Pedidos e clientes'],['exp','⇪','Expedição']]],...MENU.slice(1).map(([g,its])=>[g,its.filter(x=>!['mapa','apont','custo','pontoadm'].includes(x[0])).map(x=>x[0]==='ponto'?['ponto','⏱','Relógio de ponto (só bater ponto; quem tem Setores ou Assiduidade já pode)']:x)]),['Financeiro',[['fin','$','Financeiro (tudo)']]]];
+const MENU_PERM=[['Comercial',[['com','◆','Fila de pedidos (mudar ordem e prazo), acompanhamento e estoque pra venda'],['ped','✉','Pedidos e clientes']]],...MENU.slice(1).map(([g,its])=>[g,its.filter(x=>!['mapa','apont','custo','pontoadm'].includes(x[0])).map(x=>x[0]==='ponto'?['ponto','⏱','Relógio de ponto (só bater ponto; quem tem Setores ou Assiduidade já pode)']:x)]),['Financeiro',[['fin','$','Financeiro (tudo)']]]];
 let fechados=[]; try{ fechados=JSON.parse(ls.get('menuFechado')||'[]'); }catch(e){}
 const pode=t=>!!EU&&(t==='ponto'?!!(EU.admin||['ponto','fila','assid'].some(k=>(EU.permissoes||[]).includes(k))):((t==='pontoadm'&&(t='assid'),/^com_/.test(t)&&(t='com'),t==='mapa'&&(t='painel'),t==='apont'&&(t='rel'),t==='custo'&&(t='rel'),t==='cli'&&(t='ped'),t==='ins'&&(t='estoque'),EU.admin||(['usu','perm'].includes(t)?false:(EU.permissoes||[]).includes(t)))));
 function menu(){
@@ -176,7 +177,7 @@ function menu(){
   const fin=false; document.body.classList.toggle('fin',fin); if(fin&&!S.fsub) S.fsub=ls.get('fsub')||'resumo';
   // dois modos: PRODUÇÃO e COMERCIAL (botão ao lado da logo alterna; cada um tem seu menu)
   const TCOM=MENU[0][1].map(x=>x[0]), MPROD=MENU.slice(1), MCOM=MENU.slice(0,1);
-  if(!['usu','perm'].includes(S.tab)) S.modoCom=TCOM.includes(S.tab); const com=!!S.modoCom;
+  if(!['usu','perm'].includes(S.tab)) S.modoCom=TCOM.includes(S.tab); const com=!!S.modoCom; document.body.classList.toggle('com',com);
   const temCom=TCOM.some(pode), temProd=MPROD.flatMap(x=>x[1]).map(x=>x[0]).some(pode);
   const mb=$('#modo'); mb.textContent=com?'COMERCIAL':'PRODUÇÃO'; mb.title=temCom&&temProd?'Trocar entre Produção e Comercial':''; mb.classList.toggle('troca',temCom&&temProd);
   mb.onclick=()=>{ if(!(temCom&&temProd)) return; const lista=(com?MPROD:MCOM).flatMap(x=>x[1]).map(x=>x[0]); ls.set(com?'abaCom':'abaProd',S.tab); const a=ls.get(com?'abaProd':'abaCom'); S.tab=a&&lista.includes(a)&&pode(a)?a:(lista.find(pode)||'nada'); S.modoCom=!com; ls.set('aba',S.tab); document.body.classList.remove('menu'); menu(); render(); };
