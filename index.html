@@ -1994,7 +1994,7 @@ let FACE_OK=null;
 function faceCarregar(){
   if(FACE_OK) return FACE_OK;
   FACE_OK=new Promise((res,rej)=>{ const s=document.createElement('script'); s.src=FACE_URL+'dist/face-api.js'; s.onload=res; s.onerror=()=>rej(new Error('Não consegui baixar o reconhecimento facial (internet?)')); document.head.appendChild(s); })
-    .then(()=>Promise.all([faceapi.nets.tinyFaceDetector.loadFromUri(FACE_URL+'model'),faceapi.nets.faceLandmark68TinyNet.loadFromUri(FACE_URL+'model'),faceapi.nets.faceRecognitionNet.loadFromUri(FACE_URL+'model')]))
+    .then(()=>Promise.all([faceapi.nets.tinyFaceDetector.loadFromUri(FACE_URL+'model'),faceapi.nets.faceLandmark68TinyNet.loadFromUri(FACE_URL+'model'),faceapi.nets.faceLandmark68Net.loadFromUri(FACE_URL+'model'),faceapi.nets.faceRecognitionNet.loadFromUri(FACE_URL+'model')]))
     .catch(e=>{ FACE_OK=null; throw e; });
   return FACE_OK;
 }
@@ -2005,6 +2005,39 @@ async function faceLer(video){
   if(!r) return null;
   const b=r.detection.box;
   return { descritor:Array.from(r.descriptor), score:r.detection.score, tam:b.width/video.videoWidth, caixa:{x:b.x,y:b.y,w:b.width,h:b.height} };
+}
+// prova de vida (contra foto no celular): piscar os olhos + virar o rosto para um lado sorteado
+async function faceVivo(video){
+  if(!video||!video.videoWidth) return null;
+  const r=await faceapi.detectSingleFace(video,new faceapi.TinyFaceDetectorOptions({inputSize:224,scoreThreshold:0.5})).withFaceLandmarks();
+  if(!r) return null;
+  const P=r.landmarks.positions, d=(a,b)=>Math.hypot(P[a].x-P[b].x,P[a].y-P[b].y);
+  const ear=((d(37,41)+d(38,40))/(2*d(36,39))+(d(43,47)+d(44,46))/(2*d(42,45)))/2;
+  const l=P[36].x, rr=P[45].x, giro=1-(P[30].x-l)/(rr-l); // como a pessoa se vê na tela (espelhado): <0,5 = virou pra esquerda
+  const b=r.detection.box; return { ear, giro, tam:b.width/video.videoWidth, caixa:{x:b.x,y:b.y,w:b.width,h:b.height} };
+}
+async function ptVivo(p, video, msg, ROST){
+  const lado=Math.random()<0.5?'esquerda':'direita', ini=Date.now(), limite=15000;
+  let etapa=0, base=0, fechou=false, semRosto=0, abertos=[];
+  const vivo=()=>S.tab==='ponto'&&$('#pfv');
+  while(vivo()&&Date.now()-ini<limite){
+    let r=null; try{ r=await faceVivo(video); }catch(e){}
+    faceCaixa(video,r,p.nome);
+    if(!r||r.tam<0.15){ if(++semRosto>12){ msg('Perdi o rosto. Tente de novo.','bad'); return null; } continue; } semRosto=0;
+    if(etapa===0){ msg(`${p.nome}, pisque os olhos devagar 👁`,'midc');
+      if(!fechou){ if(r.ear>0.2){ abertos.push(r.ear); if(abertos.length>8) abertos.shift(); base=Math.max(...abertos); }
+        if(abertos.length>=3&&r.ear<base*0.72) fechou=true; }
+      else if(r.ear>base*0.85){ etapa=1; } }
+    else if(etapa===1){ msg(`Agora vire o rosto para a ${lado.toUpperCase()} ${lado==='esquerda'?'⬅':'➡'}`,'midc');
+      if(lado==='esquerda'?r.giro<0.33:r.giro>0.67) etapa=2; }
+    else { msg('Agora olhe de frente para a câmera','midc');
+      if(r.giro>0.4&&r.giro<0.6){ let f=null; try{ f=await faceLer(video); }catch(e){}
+        if(f&&f.tam>=0.18){ const meus=ROST.filter(x=>x.funcionario_id===p.id); const dm=Math.min(...meus.map(x=>faceDist(f.descritor,x.d)));
+          if(dm<=0.45) return { descritor:f.descritor, foto:fotoDe(video) };
+          msg('O rosto mudou no meio. Tente de novo.','bad'); return null; } } }
+  }
+  if(vivo()) msg('Não deu para confirmar. Tente de novo (sem foto ou vídeo).','bad');
+  return null;
 }
 // quadrado verde que segue o rosto (o vídeo aparece espelhado e cortado para preencher o quadro)
 function faceCaixa(video, r, txt){
@@ -2059,7 +2092,9 @@ async function tPonto(){
       else if(recente[best.id]&&Date.now()-recente[best.id]<60000){ msg('Ponto já batido agora há pouco ✓','ok'); }
       else { seguidos=cand===best.id?seguidos+1:1; cand=best.id; msg('Reconhecendo…');
         if(seguidos>=2){ const p=Q.pessoas.find(x=>x.id===best.id); cand=null; seguidos=0;
-          if(p){ pausa=true; faceCaixa($('#pfv'),null); await ptConfirmaRosto(p,r.descritor,$('#pfv'),ok=>{ if(ok) recente[p.id]=Date.now(); pausa=false; carregar(); }); } } } }
+          if(p){ pausa=true; const v=await ptVivo(p,$('#pfv'),msg,ROST); faceCaixa($('#pfv'),null);
+            if(!v){ setTimeout(()=>{ pausa=false; },2500); }
+            else await ptConfirmaRosto(p,v.descritor,$('#pfv'),ok=>{ if(ok) recente[p.id]=Date.now(); pausa=false; carregar(); },v.foto); } } } }
     PT_LOOP=setTimeout(passo,120); };
   msg('Olhe para a câmera'); passo();
 }
@@ -2093,8 +2128,8 @@ function ptCodigo(p, dados, enviar, depois){
     try{ const r=await enviar(cod); clearTimeout(t); ptSucesso(r,()=>depois(true)); }
     catch(e){ enviando=false; cod=''; dots(); if(e.message!=='401') toast(e.message,1); } });
 }
-function ptConfirmaRosto(p, descritor, video, depois){
-  let n=3, t=null, foi=false; const foto=fotoDe(video);
+function ptConfirmaRosto(p, descritor, video, depois, fotoPronta){
+  let n=3, t=null, foi=false; const foto=fotoPronta||fotoDe(video);
   modal(`<div class="pok"><div style="font-size:34px;font-weight:800">${esc(p.nome)}</div><p style="font-size:20px;margin:6px 0 18px">Vai bater: <b>${esc(p.proxima)}</b></p>
     <div class="row" style="justify-content:center;gap:12px"><button class="btn ok" id="rok" style="font-size:20px;padding:16px 26px">✓ Bater (<span id="rn">3</span>)</button><button class="btn sec" id="rno" style="font-size:18px;padding:16px 20px">Não sou eu</button></div></div>`);
   $('#mbg').onclick=null;
