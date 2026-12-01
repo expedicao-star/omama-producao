@@ -1991,6 +1991,20 @@ async function tFuncionarios(){
 
 // ===== reconhecimento facial (face-api no navegador; modelos do CDN, ficam no cache do tablet)
 const FACE_URL='https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/';
+// detector de foto/tela (modelos antispoof + liveness da biblioteca Human, mesmo autor; rodam no tfjs que vem com o face-api)
+const HUMAN_URL='https://cdn.jsdelivr.net/npm/@vladmandic/human@3.3.6/';
+const SPOOF_REAL=0.5, SPOOF_LIVE=0.5;
+let SPOOF=null;
+function spoofCarregar(){ if(SPOOF) return SPOOF; SPOOF=Promise.all([faceapi.tf.loadGraphModel(HUMAN_URL+'models/antispoof.json'),faceapi.tf.loadGraphModel(HUMAN_URL+'models/liveness.json')]).catch(e=>{ SPOOF=null; throw e; }); return SPOOF; }
+// nota de "rosto de verdade" (real) e "vivo" (live), 0 a 1, do recorte do rosto no vídeo
+async function spoofNota(video, c){
+  const [ma, ml]=await spoofCarregar(); const tf=faceapi.tf, vw=video.videoWidth, vh=video.videoHeight;
+  const cx=c.x+c.w/2, cy=c.y+c.h/2, s=Math.max(c.w,c.h)*1.4, box=[(cy-s/2)/vh,(cx-s/2)/vw,(cy+s/2)/vh,(cx+s/2)/vw];
+  const [ra, rl]=tf.tidy(()=>{ const img=tf.browser.fromPixels(video).toFloat().expandDims(0);
+    return [ma.execute(tf.image.cropAndResize(img,[box],[0],[128,128]).div(255)), ml.execute(tf.image.cropAndResize(img,[box],[0],[32,32]).div(255))]; });
+  const real=(await ra.data())[0], live=(await rl.data())[0]; tf.dispose([ra, rl]);
+  return { real, live };
+}
 let FACE_OK=null;
 function faceCarregar(){
   if(FACE_OK) return FACE_OK;
@@ -2021,16 +2035,23 @@ async function faceVivo(video){
 }
 async function ptVivo(p, video, msg, ROST, descRec){
   // prova de vida: virar o rosto para o lado sorteado e voltar de frente. Foto parada não vira; vídeo gravado não sabe o lado.
-  const lado=Math.random()<0.5?'esquerda':'direita', ini=Date.now(), limite=10000; let semRosto=0, virou=false, foto=fotoDe(video);
+  // + detector de foto/tela: nota média de "real" e "vivo" nos quadros do desafio (foto impressa ou tela de celular tira nota baixa)
+  const lado=Math.random()<0.5?'esquerda':'direita', ini=Date.now(), limite=10000; let semRosto=0, virou=false, foto=fotoDe(video); const notas=[];
+  const media=k=>notas.reduce((s,x)=>s+x[k],0)/Math.max(1,notas.length);
   const vivo=()=>S.tab==='ponto'&&$('#pfv');
   while(vivo()&&Date.now()-ini<limite){
     let r=null; try{ r=await faceVivo(video); }catch(e){}
     faceCaixa(video,r,p.nome);
     if(!r||r.tam<0.1){ if(++semRosto>15){ msg('Perdi o rosto. Tente de novo.','bad'); return null; } continue; } semRosto=0;
+    try{ notas.push(await spoofNota(video,r.caixa)); }catch(e){}
     if(!virou){ msg(`${p.nome}, vire o rosto para a ${lado.toUpperCase()} ${lado==='esquerda'?'⬅':'➡'}`,'midc');
       if(r.giro>0.42&&r.giro<0.58) foto=fotoDe(video)||foto;
       if(lado==='esquerda'?(r.giro<0.35&&r.nariz<-0.1):(r.giro>0.65&&r.nariz>0.1)) virou=true; }
-    else { msg('Agora olhe de frente ✓','ok'); if(r.giro>0.4&&r.giro<0.6&&Math.abs(r.nariz)<0.07) return { descritor:descRec, foto }; }
+    else { msg('Agora olhe de frente ✓','ok'); if(r.giro>0.4&&r.giro<0.6&&Math.abs(r.nariz)<0.07){
+      const vivo={ real:Math.round(media('real')*100)/100, live:Math.round(media('live')*100)/100, n:notas.length };
+      if(notas.length<3){ msg('Não consegui conferir. Tente de novo.','bad'); return null; }
+      if(vivo.real<SPOOF_REAL||vivo.live<SPOOF_LIVE){ msg(`Parece foto ou tela, não rosto de verdade (nota ${vivo.real} / ${vivo.live}).`,'bad'); return null; }
+      return { descritor:descRec, foto, vivo }; } }
   }
   if(vivo()) msg(`Não vi virar o rosto para a ${lado}. Tente de novo.`,'bad');
   return null;
@@ -2073,7 +2094,7 @@ async function tPonto(){
   const msg=(t,c)=>{ const e=$('#pfm'); if(e){ e.textContent=t; e.className='pfmsg'+(c?' '+c:''); } };
   try{ PT_CAM=await camLigar($('#pfv')); }catch(e){ return msg('Câmera não ligou. Libere a câmera no navegador ou use o PIN.','bad'); }
   msg('Carregando o reconhecimento…');
-  try{ await faceCarregar(); }catch(e){ return msg(e.message+' Use o PIN.','bad'); }
+  try{ await faceCarregar(); await spoofCarregar(); const pv=$('#pfv'); if(pv&&pv.videoWidth) await spoofNota(pv,{x:0,y:0,w:pv.videoWidth/2,h:pv.videoHeight/2}).catch(()=>{}); }catch(e){ return msg((e.message||'Não carregou o reconhecimento.')+' Use o PIN.','bad'); }
   let cand=null, seguidos=0; const recente={};
   const passo=async()=>{ if(!vivo()) return;
     if(pausa||$('#modal').innerHTML){ PT_LOOP=setTimeout(passo,500); return; }
@@ -2089,8 +2110,8 @@ async function tPonto(){
       else { seguidos=cand===best.id?seguidos+1:1; cand=best.id; msg('Reconhecendo…');
         if(seguidos>=2){ const p=Q.pessoas.find(x=>x.id===best.id); cand=null; seguidos=0;
           if(p){ pausa=true; const v=await ptVivo(p,$('#pfv'),msg,ROST,r.descritor); faceCaixa($('#pfv'),null);
-            if(!v){ setTimeout(()=>{ pausa=false; },2500); }
-            else await ptConfirmaRosto(p,v.descritor,$('#pfv'),ok=>{ if(ok) recente[p.id]=Date.now(); pausa=false; carregar(); },v.foto); } } } }
+            if(!v){ setTimeout(()=>{ pausa=false; },3500); }
+            else await ptConfirmaRosto(p,v.descritor,$('#pfv'),ok=>{ if(ok) recente[p.id]=Date.now(); pausa=false; carregar(); },v.foto,v.vivo); } } } }
     PT_LOOP=setTimeout(passo,120); };
   msg('Olhe para a câmera'); passo();
 }
@@ -2124,15 +2145,15 @@ function ptCodigo(p, dados, enviar, depois){
     try{ const r=await enviar(cod); clearTimeout(t); ptSucesso(r,()=>depois(true)); }
     catch(e){ enviando=false; cod=''; dots(); if(e.message!=='401') toast(e.message,1); } });
 }
-function ptConfirmaRosto(p, descritor, video, depois, fotoPronta){
+function ptConfirmaRosto(p, descritor, video, depois, fotoPronta, vivo){
   let n=2, t=null, foi=false; const foto=fotoPronta||fotoDe(video);
-  modal(`<div class="pok"><div style="font-size:34px;font-weight:800">${esc(p.nome)}</div><p style="font-size:20px;margin:6px 0 18px">Vai bater: <b>${esc(p.proxima)}</b></p>
+  modal(`<div class="pok"><div style="font-size:34px;font-weight:800">${esc(p.nome)}</div><p style="font-size:20px;margin:6px 0 18px">Vai bater: <b>${esc(p.proxima)}</b>${vivo?`<br><span class="mut" style="font-size:13px">conferência de rosto real: ${vivo.real} / ${vivo.live}</span>`:''}</p>
     <div class="row" style="justify-content:center;gap:12px"><button class="btn ok" id="rok" style="font-size:20px;padding:16px 26px">✓ Bater (<span id="rn">2</span>)</button><button class="btn sec" id="rno" style="font-size:18px;padding:16px 20px">Não sou eu</button></div></div>`);
   $('#mbg').onclick=null;
   const fim=ok=>{ clearInterval(t); depois(ok); };
   const bater=async()=>{ if(foi) return; foi=true; clearInterval(t);
-    try{ const r=await api('/api/ponto/bater',{funcionario_id:p.id,descritor,foto}); ptSucesso(r,()=>fim(true));
-    }catch(e){ if(e.dados&&e.dados.bloqueado){ ptBloqueado(p,e.dados,()=>fim(true)); return; } if(e.dados&&e.dados.precisa_codigo){ ptCodigo(p,e.dados,codigo=>api('/api/ponto/bater',{funcionario_id:p.id,descritor,foto,codigo}),fim); return; }
+    try{ const r=await api('/api/ponto/bater',{funcionario_id:p.id,descritor,foto,vivo}); ptSucesso(r,()=>fim(true));
+    }catch(e){ if(e.dados&&e.dados.bloqueado){ ptBloqueado(p,e.dados,()=>fim(true)); return; } if(e.dados&&e.dados.precisa_codigo){ ptCodigo(p,e.dados,codigo=>api('/api/ponto/bater',{funcionario_id:p.id,descritor,foto,vivo,codigo}),fim); return; }
       modal(''); if(e.message!=='401') toast(e.message,1); fim(false); } };
   $('#rok').onclick=bater; $('#rno').onclick=()=>{ clearInterval(t); modal(''); setTimeout(()=>fim(false),2500); };
   t=setInterval(()=>{ n--; if($('#rn')) $('#rn').textContent=n; if(n<=0) bater(); },1000);
