@@ -2108,7 +2108,7 @@ async function tPonto(){
     $('#pnx').onclick=()=>modal(''); $('#modal').querySelectorAll('[data-q]').forEach(b=>b.onclick=()=>{ modal(''); comPin(Q.pessoas.find(x=>x.id===+b.dataset.q)); }); };
   const carregar=async()=>{ if(!vivo()) return; try{ [Q,ROST]=await Promise.all([api('/api/ponto/quadro'),api('/api/ponto/rostos')]); }catch(e){ return; } if(!$('#pgr')) return;
     $('#pgr').className='pgrid';
-    $('#pgr').innerHTML=Q.pessoas.map(p=>{ const u=p.batidas[p.batidas.length-1], usa=p.tem_pin||p.tem_rosto; const st=!usa?['não usa o ponto','#bbb']:!p.batidas.length?['ainda não bateu','var(--line)']:p.dentro?['trabalhando desde '+u,'var(--ok)']:p.batidas.length===2&&!p.livre?['no almoço desde '+u,'var(--mid)']:['saiu '+u,'var(--mut)'];
+    $('#pgr').innerHTML=Q.pessoas.map(p=>{ const u=p.batidas[p.batidas.length-1], usa=p.tem_pin||p.tem_rosto; const st=!usa?['não usa o ponto','#bbb']:!p.batidas.length?['ainda não bateu','var(--line)']:p.dentro?['trabalhando desde '+u,'var(--ok)']:(p.tipos||[])[p.batidas.length-1]==='Saída almoço'?['no almoço desde '+u,'var(--mid)']:['saiu '+u,'var(--mut)'];
       return `<button class="pbt" data-p="${p.id}" style="border-left-color:${st[1]};${usa?'':'opacity:.5'}"><b>${esc(p.nome)}</b><small>${esc(st[0])}${p.tem_rosto?'':usa?' · sem rosto':''}</small></button>`; }).join('')||'<div class="vazio">Nenhum funcionário ativo.</div>';
     $('#pgr').querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>comPin(Q.pessoas.find(x=>x.id===+b.dataset.p))); };
   await carregar(); PT_Q=setInterval(carregar,60000);
@@ -2145,8 +2145,8 @@ async function tPonto(){
 // não pode bater antes do horário sem saída antecipada liberada pelo administrador
 function ptBloqueado(p, dados, depois){
   modal(`<div class="pok"><div style="font-size:60px;line-height:1">⛔</div><div style="font-size:28px;font-weight:800;margin-top:8px">${esc(p.nome)}</div>
-    <p style="font-size:20px;margin:10px 0 4px"><b>${esc(dados.tipo||'Saída')}</b> só a partir das <b>${esc(dados.a_partir||'')}</b>.</p>
-    <p class="mut" style="font-size:16px">Para sair antes, fale com o administrador para liberar a saída antecipada.</p></div>`);
+    ${dados.msg?`<p style="font-size:20px;margin:10px 0 4px">${esc(dados.msg)}</p>`:`<p style="font-size:20px;margin:10px 0 4px"><b>${esc(dados.tipo||'Saída')}</b> só a partir das <b>${esc(dados.a_partir||'')}</b>.</p>
+    <p class="mut" style="font-size:16px">Para sair antes, fale com o administrador para liberar a saída antecipada.</p>`}</div>`);
   $('#mbg').onclick=null; setTimeout(()=>{ if($('.pok')) modal(''); depois(); },5000);
 }
 // voz ao bater o ponto (voz do próprio tablet, em português); liga/desliga no botão 🔊 do relógio
@@ -2352,9 +2352,11 @@ function ptFolha(p, d, cfg){
     }
     if(!v.length) return `<tr class="${cinza?'fpc':''}"><td class="fpd">${dia}</td><td colspan="6">${esc(cinza)}</td><td></td><td></td></tr>`;
     const n=Math.min(x.trabalhado,x.previsto||x.trabalhado); if(!x.hoje) normais+=n;
-    const obs=[x.feriado?'Feriado':'', prTxt, x.incompleto?'Falta batida':'', v.some(b=>b.origem==='ajuste')?'Ajuste':''].filter(Boolean).join(' · ');
-    const c=i=>v[i]?v[i].hora:'';
-    const ext=v.length>4?`<td>${c(4)}</td><td>${c(5)}</td>`:`<td colspan="2" class="fpo">${esc(obs)}</td>`;
+    const obs=[x.feriado?'Feriado':'', prTxt, x.sem_saida_alm?'Sem saída almoço':'', x.incompleto?'Falta batida':'', v.some(b=>b.origem==='ajuste')?'Ajuste':''].filter(Boolean).join(' · ');
+    const col={'Entrada':0,'Saída almoço':1,'Volta almoço':2,'Saída':3}, cel=['','','','',''], ex=[];
+    v.forEach(b=>{ const k=col[b.tipo]; if(k!==undefined&&!cel[k]) cel[k]=b.hora; else ex.push(b.hora); });
+    const c=i=>i<4?cel[i]:(ex[i-4]||'');
+    const ext=ex.length?`<td>${c(4)}</td><td>${c(5)}</td>`:`<td colspan="2" class="fpo">${esc(obs)}</td>`;
     const sal=x.hoje||!x.saldo?'':`<span class="${x.saldo<0?'fpneg':'fppos'}">${bh?fpS(x.saldo):x.saldo>0?fpS(x.saldo):fpS(x.saldo)}</span>`;
     return `<tr><td class="fpd">${dia}</td><td>${c(0)}</td><td>${c(1)}</td><td>${c(2)}</td><td>${c(3)}</td>${ext}<td>${x.hoje?'':fpH(n)}</td><td>${sal}</td></tr>`; }).join('');
   const rodape=bh
