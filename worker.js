@@ -185,7 +185,9 @@ const PONTO_DDL = ["create table if not exists ponto (id integer primary key, fu
   // jornada própria por pessoa (quem tem linha aqui usa só ela; dia sem linha = folga). 02/12: Ravel 08:00–17:48 seg–sex, almoço 11–12 (44h)
   "create table if not exists ponto_jornada_func (funcionario_id int not null, dia int not null, entrada text, saida_almoco text, volta_almoco text, saida text, primary key(funcionario_id, dia))",
   "insert or ignore into ponto_jornada_func(funcionario_id, dia, entrada, saida_almoco, volta_almoco, saida) select 19, d.dia, '08:00', '11:00', '12:00', '17:48' from (select 1 dia union all select 2 union all select 3 union all select 4 union all select 5) d where not exists (select 1 from migracao where nome='jornada_ravel')",
-  "insert or ignore into migracao values('jornada_ravel')"];
+  "insert or ignore into migracao values('jornada_ravel')",
+  // 02/12: ponto começou a valer em 02/12 — apaga as faltas/atrasos automáticos de antes (dia de teste); lançamento manual fica
+  "delete from presenca where auto=1 and data < '2026-12-02' and not exists (select 1 from migracao where nome='limpa_auto_0112')", "insert or ignore into migracao values('limpa_auto_0112')"];
 // reconhecimento facial: descritor de 128 números (face-api no tablet); o servidor confere a distância com os rostos cadastrados
 const USA_PONTO = "(f.pin_hash is not null or exists (select 1 from ponto_rosto r where r.funcionario_id=f.id))";
 const LIMIAR_ROSTO = 0.5;
