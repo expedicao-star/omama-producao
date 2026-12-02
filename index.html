@@ -2330,11 +2330,11 @@ function fpHorario(jor){ // "Segunda a quinta, 07:00 às 17:00 · sexta, 07:00 �
   return t.charAt(0).toUpperCase()+t.slice(1);
 }
 function ptFolha(p, d, cfg){
-  const bh=p.banco_horas, br=x=>x.split('-').reverse().join('/');
+  const bh=p.banco_horas, br=x=>x.split('-').reverse().join('/'), jor=p.jornada||cfg.jornada; // jornada própria (ex.: Ravel 08:00–17:48) ou a geral
   let normais=0;
   const linhas=p.dias.map(x=>{ const v=x.batidas.filter(b=>!b.anulado), dia=`${x.data.slice(8)}/${DSEM3[x.dow]}`;
     const pr=x.presenca&&x.presenca.status, prTxt=pr?(PRES[pr]||[pr])[0]:'';
-    let cinza='', trab=!!((cfg.jornada[x.dow]||{}).entrada);
+    let cinza='', trab=!!((jor[x.dow]||{}).entrada);
     if(!v.length){
       if(x.feriado) cinza='Feriado – '+(FERIADO_NOME[x.data.slice(5)]||'feriado');
       else if(x.dow===0) cinza='DSR – Descanso semanal remunerado';
@@ -2360,7 +2360,7 @@ function ptFolha(p, d, cfg){
     <div class="fphead"><div><div class="fplogo">OMAMA</div><div class="fpemp"><b>${EMPRESA.nome}</b><br>CNPJ: ${EMPRESA.cnpj}<br>${EMPRESA.end}</div></div>
       <div style="text-align:right"><div class="fptit">FOLHA DE PONTO</div><div class="fpemp" style="margin-top:34px">Período: ${br(d.de)} a ${br(d.ate)}</div></div></div>
     <table class="fpinfo"><tr><td><b>Colaborador(a):</b> ${esc(p.nome.toUpperCase())}</td><td><b>Matrícula:</b> ${p.id}</td><td><b>Departamento:</b> ${esc((p.setor||'ADM').toUpperCase())}</td></tr>
-      <tr><td colspan="3"><b>Horário de trabalho</b> &nbsp; ${esc(fpHorario(cfg.jornada))}${bh?' — <i>banco de horas</i>':''}</td></tr></table>
+      <tr><td colspan="3"><b>Horário de trabalho</b> &nbsp; ${esc(fpHorario(jor))}${bh?' — <i>banco de horas</i>':''}</td></tr></table>
     <table class="fptab"><thead><tr><th rowspan="2">Dia</th><th colspan="2">Manhã</th><th colspan="2">Tarde</th><th colspan="2">Extras</th><th>Horas</th><th>${bh?'Banco':'Extra /'}</th></tr>
       <tr><th>Entrada</th><th>Saída</th><th>Entrada</th><th>Saída</th><th>Entrada</th><th>Saída</th><th>normais</th><th>${bh?'(saldo)':'falta'}</th></tr></thead>
       <tbody>${linhas}${rodape}</tbody></table>
