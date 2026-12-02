@@ -194,6 +194,25 @@ const distRosto = (a, b) => { let s = 0; for (let i = 0; i < 128; i++) { const t
 const ROTULO_BATIDA = ['Entrada', 'Saída almoço', 'Volta almoço', 'Saída'];
 // ponto livre (ex.: administrativo): só entrada e saída, conta as horas, sem jornada, falta ou atraso
 const rotuloBatida = (i, livre) => livre ? (i % 2 ? 'Saída' : 'Entrada') : ROTULO_BATIDA[i] || (i % 2 ? 'Saída extra' : 'Entrada extra');
+// tipo de cada batida pelo HORÁRIO (regra do Emanuel, 02/12): depois da entrada, o que for batido antes de (almoço + 50 min) é saída do almoço;
+// a partir de (almoço + 50 min) é volta do almoço, mesmo sem ter batido a saída (esqueceu) — assim a volta nunca vira "saída almoço".
+// Sem jornada com almoço (ponto livre, folga) continua pela ordem.
+const ALM_SAIDA_ATE = 25, ALM_VOLTA_DE = 50; // minutos depois da hora do almoço: saída até 11:25; volta a partir de 11:50
+const ABRE = new Set(['Entrada', 'Volta almoço', 'Entrada extra']);
+function tiposDia(mins, j, livre) {
+  if (livre || !j || !j.entrada || !j.saida_almoco || !j.saida) { const t = mins.map((_, i) => rotuloBatida(i, livre)); return { tipos: t, aberto: mins.length % 2 === 1 }; }
+  const sa = hm(j.saida_almoco), sai = hm(j.saida), tipos = []; let est = 'fora';
+  for (const m of mins) {
+    let t;
+    if (est === 'fora') { t = 'Entrada'; est = 'manha'; }
+    else if (est === 'manha') { if (m >= sai) { t = 'Saída'; est = 'fim'; } else if (m >= sa + ALM_VOLTA_DE) { t = 'Volta almoço'; est = 'tarde'; } else { t = 'Saída almoço'; est = 'almoco'; } }
+    else if (est === 'almoco') { t = 'Volta almoço'; est = 'tarde'; }
+    else if (est === 'tarde') { t = 'Saída'; est = 'fim'; }
+    else { t = tipos[tipos.length - 1] === 'Entrada extra' ? 'Saída extra' : 'Entrada extra'; }
+    tipos.push(t);
+  }
+  return { tipos, aberto: !!tipos.length && ABRE.has(tipos[tipos.length - 1]) };
+}
 // voz do ElevenLabs (chave no Cloudflare: secret ELEVENLABS_API_KEY; a voz se troca em Ponto → Configurar)
 const VOZ_PADRAO = 'EXAVITQu4vr4xnSDxMaL'; // Sarah (feminina, pronta do ElevenLabs)
 const VOZ_MODELO = 'eleven_multilingual_v2', VOZ_TOM = ''; // v3 com etiqueta em inglês puxou sotaque gringo (01/12); multilingual_v2 em português // trocar o tom = gera tudo de novo (a chave do áudio guardado inclui modelo e tom)
@@ -209,15 +228,21 @@ const jornadaMin = j => j && j.entrada && j.saida ? hm(j.saida) - hm(j.entrada) 
 const ABONA = ['atestado', 'folga', 'falta_justificada'];
 // conta de um dia: bat = minutos do dia (Manaus) das batidas válidas, em ordem
 function calcPonto(bat, jor, status, feriado, tol, ehHoje) {
-  let trab = 0; for (let i = 0; i + 1 < bat.length; i += 2) trab += bat[i + 1] - bat[i];
-  const aberto = bat.length % 2 === 1;
-  if (aberto && ehHoje) { const n = new Date(Date.now() - 4 * 3600e3); trab += Math.max(0, n.getUTCHours() * 60 + n.getUTCMinutes() - bat[bat.length - 1]); }
+  const T = tiposDia(bat, jor, false); let trab = 0, ab = null, semSaidaAlm = false;
+  bat.forEach((m, i) => { const t = T.tipos[i];
+    if (ABRE.has(t)) { if (ab !== null && t === 'Volta almoço') { semSaidaAlm = true; const sa = hm(jor.saida_almoco); if (sa > ab) trab += Math.min(sa, m) - ab; } ab = m; } // esqueceu a saída do almoço: conta como saiu na hora do almoço
+    else if (ab !== null) { trab += m - ab;
+      if (jor && jor.saida_almoco && jor.volta_almoco && T.tipos[i] === 'Saída' && !T.tipos.some(x => x === 'Saída almoço' || x === 'Volta almoço')) { // não bateu nada no almoço: desconta o almoço da jornada
+        const desc = Math.max(0, Math.min(m, hm(jor.volta_almoco)) - Math.max(ab, hm(jor.saida_almoco))); if (desc) { trab -= desc; semSaidaAlm = true; } }
+      ab = null; } });
+  const aberto = ab !== null;
+  if (aberto && ehHoje) { const n = new Date(Date.now() - 4 * 3600e3); trab += Math.max(0, n.getUTCHours() * 60 + n.getUTCMinutes() - ab); }
   const util = !!(jor && jor.entrada) && !feriado;
   const previsto = util && !ABONA.includes(status) ? jornadaMin(jor) : 0;
   let saldo = trab - previsto; if (Math.abs(saldo) <= tol) saldo = 0;
   const atraso = util && bat.length ? Math.max(0, Math.round(bat[0] - hm(jor.entrada))) : 0;
   const saiuCedo = util && bat.length >= 2 && !aberto ? Math.max(0, Math.round(hm(jor.saida) - bat[bat.length - 1])) : 0;
-  return { trabalhado: Math.round(trab), previsto, saldo: Math.round(saldo), atraso, saiu_cedo: saiuCedo, aberto, incompleto: aberto && !ehHoje, util };
+  return { trabalhado: Math.round(trab), previsto, saldo: Math.round(saldo), atraso, saiu_cedo: saiuCedo, aberto, incompleto: aberto && !ehHoje, util, sem_saida_alm: semSaidaAlm };
 }
 async function pontoBase(DB) {
   const [J, P, F, L, BH, JF] = await Promise.all([all(DB, 'select * from ponto_jornada'), all(DB, 'select k, v from ponto_param'), all(DB, 'select data from feriado').catch(() => []), all(DB, 'select id from funcionario where ponto_livre=1').catch(() => []), all(DB, 'select id from funcionario where banco_horas=1').catch(() => []), all(DB, 'select * from ponto_jornada_func').catch(() => [])]);
@@ -241,7 +266,8 @@ async function pontoDias(DB, de, ate, fids) {
     const c = antes ? { trabalhado: 0, previsto: 0, saldo: 0, atraso: 0, saiu_cedo: 0, aberto: false, incompleto: false, util: false }
       : calcPonto(val.map(x => minManaus(x.hora)), b.livre.has(fid) ? null : b.jorDe(fid, dowDe(d)), pr && pr.status, b.fer.has(d), b.tol, d === hoje);
     if (b.livre.has(fid)) c.saldo = 0; // livre: só conta as horas, não tem banco
-    let i = 0; const batidas = bs.map(x => ({ id: x.id, hora: hhmm(minManaus(x.hora)), tipo: x.anulado ? 'anulada' : rotuloBatida(i++, b.livre.has(fid)), origem: x.origem, obs: x.obs, anulado: x.anulado, anulado_obs: x.anulado_obs, foto: !!x.foto, por: x.usuario_nome }));
+    const TT = tiposDia(val.map(x => minManaus(x.hora)), b.livre.has(fid) ? null : b.jorDe(fid, dowDe(d)), b.livre.has(fid));
+    let i = 0; const batidas = bs.map(x => ({ id: x.id, hora: hhmm(minManaus(x.hora)), tipo: x.anulado ? 'anulada' : TT.tipos[i++], origem: x.origem, obs: x.obs, anulado: x.anulado, anulado_obs: x.anulado_obs, foto: !!x.foto, por: x.usuario_nome }));
     return { data: d, dow: dowDe(d), livre: b.livre.has(fid), feriado: b.fer.has(d), fora_periodo: antes, hoje: d === hoje, batidas, presenca: pr, ...c };
   } };
 }
@@ -279,8 +305,10 @@ async function fecharPonto(DB) {
   await DB.prepare("insert or replace into ponto_param(k, v) values('fechado_ate', ?)").bind(ate).run();
 }
 // quem está "dentro" agora (bateu entrada e não bateu saída)
-async function pontoDentro(DB) {
-  return all(DB, "select funcionario_id, count(*) n from ponto where data=? and anulado=0 group by funcionario_id", hojeManaus());
+async function pontoDentro(DB) { // devolve [{funcionario_id, n}] com n ímpar = dentro (pelos tipos da batida, não pela quantidade)
+  const hoje = hojeManaus(), [rs, b] = await Promise.all([all(DB, "select funcionario_id, hora from ponto where data=? and anulado=0 order by hora", hoje), pontoBase(DB)]);
+  const por = {}; for (const r of rs) (por[r.funcionario_id] = por[r.funcionario_id] || []).push(minManaus(r.hora));
+  return Object.entries(por).map(([id, ms]) => ({ funcionario_id: Number(id), n: tiposDia(ms, b.livre.has(Number(id)) ? null : b.jorDe(Number(id), dowDe(hoje)), b.livre.has(Number(id))).aberto ? 1 : 0 }));
 }
 // clientes e dados fiscais (v21): criados sozinhos na primeira chamada; alter ignora se já existe
 let basePronta = false;
@@ -822,8 +850,10 @@ const app = {
       if (p === '/api/ponto/quadro') {
         const [fs, bs, b] = await Promise.all([all(DB, 'select f.id, f.nome, f.setor_id, s.nome setor, f.pin_hash is not null tem_pin, (select count(*) from ponto_rosto r where r.funcionario_id=f.id) rostos, coalesce(f.ponto_livre,0) livre from funcionario f left join setor s on s.id=f.setor_id where f.ativo=1 order by f.nome'),
           all(DB, 'select funcionario_id, hora from ponto where data=? and anulado=0 order by hora', hojeManaus()), pontoBase(DB)]);
-        return json(req, { hoje: hojeManaus(), trava: b.trava, pessoas: fs.map(f => { const h = bs.filter(x => x.funcionario_id === f.id).map(x => hhmm(minManaus(x.hora)));
-          return { ...f, tem_pin: !!f.tem_pin, tem_rosto: f.rostos > 0, batidas: h, dentro: h.length % 2 === 1, proxima: rotuloBatida(h.length, f.livre) }; }) });
+        const hoje0 = hojeManaus();
+        return json(req, { hoje: hoje0, trava: b.trava, pessoas: fs.map(f => { const h = bs.filter(x => x.funcionario_id === f.id).map(x => hhmm(minManaus(x.hora)));
+          const jj = f.livre ? null : b.jorDe(f.id, dowDe(hoje0)), ms = h.map(hm), nw = minManaus(agora()), T = tiposDia(ms, jj, f.livre), T2 = tiposDia([...ms, Math.max(nw, ms[ms.length - 1] || 0)], jj, f.livre);
+          return { ...f, tem_pin: !!f.tem_pin, tem_rosto: f.rostos > 0, batidas: h, tipos: T.tipos, dentro: T.aberto, proxima: T2.tipos[T2.tipos.length - 1] }; }) });
       }
       if (p === '/api/ponto/fora') { // quem não pode iniciar etapa (trava ligada): usa o ponto e não está dentro
         const b = await pontoBase(DB); if (!b.trava) return json(req, { trava: false, ids: [] });
@@ -849,11 +879,16 @@ const app = {
         }
         const hoje = hojeManaus(), ant = await all(DB, 'select hora from ponto where funcionario_id=? and data=? and anulado=0 order by hora', f.id, hoje);
         if (ant.length && minDesde(ant[ant.length - 1].hora) < 2) return json(req, { erro: 'Você acabou de bater o ponto (' + hhmm(minManaus(ant[ant.length - 1].hora)) + ')' }, 400);
-        const now = agora(), tipo = rotuloBatida(ant.length, f.ponto_livre);
+        const now = agora(), bB = await pontoBase(DB), jB = f.ponto_livre ? null : bB.jorDe(f.id, dowDe(hoje)), antMin = ant.map(x => minManaus(x.hora)), nowMin = minManaus(now);
+        const TA = tiposDia(antMin, jB, f.ponto_livre), TB = tiposDia([...antMin, nowMin], jB, f.ponto_livre), tipo = TB.tipos[TB.tipos.length - 1];
+        // janela do almoço: saída só até almoço+25; volta só a partir de almoço+50 (no meio não deixa bater)
+        if (jB && jB.saida_almoco && jB.saida && !bB.fer.has(hoje)) { const sa = hm(jB.saida_almoco), ate = sa + ALM_SAIDA_ATE, vol = sa + ALM_VOLTA_DE;
+          if (tipo === 'Saída almoço' && nowMin > ate) return json(req, { erro: `Fora do horário do almoço. A saída do almoço é até ${hhmm(ate)}; a volta, a partir de ${hhmm(vol)}.`, bloqueado: true, tipo: 'Volta almoço', a_partir: hhmm(vol), msg: `A saída do almoço é até ${hhmm(ate)}. A volta do almoço só a partir das ${hhmm(vol)}.` }, 400);
+          if (tipo === 'Volta almoço' && TA.tipos[TA.tipos.length - 1] === 'Saída almoço' && nowMin < vol) return json(req, { erro: `Volta do almoço só a partir das ${hhmm(vol)}.`, bloqueado: true, tipo, a_partir: hhmm(vol), msg: `A volta do almoço só pode ser batida a partir das ${hhmm(vol)}.` }, 400); }
         // horário: saída do almoço só a partir da hora do almoço; saída só a partir da hora de saída. Antes disso, só com código de saída antecipada (uso único, gerado pelo administrador)
         let antecipada = null;
         { const b0 = await pontoBase(DB), j0 = b0.jorDe(f.id, dowDe(hoje)), agoraMin = minManaus(now);
-          const lim = f.ponto_livre || !j0 || !j0.entrada || b0.fer.has(hoje) ? null : ant.length === 1 ? (j0.saida_almoco || j0.saida) : ant.length === 3 ? j0.saida : null;
+          const lim = f.ponto_livre || !j0 || !j0.entrada || b0.fer.has(hoje) ? null : tipo === 'Saída almoço' ? (j0.saida_almoco || j0.saida) : tipo === 'Saída' ? j0.saida : null;
           if (lim && agoraMin < hm(lim)) {
             const cod = String(body.codigo || '').trim();
             const tem = await one(DB, 'select count(*) n from ponto_codigo where funcionario_id=? and data=? and usado_em is null', f.id, hoje);
@@ -870,7 +905,7 @@ const app = {
         const st = foto ? [DB.prepare('insert into ponto_foto(ponto_id, foto) values(?,?)').bind(r.meta.last_row_id, foto)] : [];
         if (antecipada) st.push(DB.prepare('update ponto_codigo set usado_em=?, ponto_id=? where id=?').bind(now, r.meta.last_row_id, antecipada.id));
         const pausou = [];
-        if (ant.length % 2 === 1) { // saiu: pausa a etapa que estava rodando
+        if (TA.aberto && !ABRE.has(tipo)) { // saiu: pausa a etapa que estava rodando
           const motivo = tipo === 'Saída almoço' && !f.ponto_livre ? 'Almoço / intervalo' : 'Fim do expediente';
           const rs = await all(DB, `select oo.id, oo.op_id, oo.inicio_atual, t.nome, op.codigo from op_operacao oo join operacao_tipo t on t.id=oo.operacao_tipo_id join op on op.id=oo.op_id
             where oo.funcionario_id=? and oo.status='produzindo' and t.espera=0`, f.id);
@@ -976,9 +1011,9 @@ const app = {
         const rs = await all(DB, `select p.id, p.funcionario_id, f.nome, coalesce(f.ponto_livre,0) livre, p.data, p.hora, p.origem, p.obs, p.anulado, p.anulado_obs, p.usuario_nome,
             exists (select 1 from ponto_foto x where x.ponto_id=p.id) tem_foto from ponto p join funcionario f on f.id=p.funcionario_id
           where p.data between ? and ?${fid ? ' and p.funcionario_id=' + fid : ''} order by p.data desc, f.nome, p.hora`, mes + '-01', mes + '-31');
-        const cont = {}, out = [];
-        for (const r of [...rs].sort((a, b) => a.hora < b.hora ? -1 : 1)) { const k = r.funcionario_id + '|' + r.data; const i = cont[k] || 0;
-          r.tipo = r.anulado ? 'anulada' : rotuloBatida(i, r.livre); if (!r.anulado) cont[k] = i + 1; }
+        const out = [], bF = await pontoBase(DB), grp = {};
+        for (const r of [...rs].sort((a, b) => a.hora < b.hora ? -1 : 1)) { if (r.anulado) { r.tipo = 'anulada'; continue; } (grp[r.funcionario_id + '|' + r.data] = grp[r.funcionario_id + '|' + r.data] || []).push(r); }
+        for (const g of Object.values(grp)) { const r0 = g[0], T = tiposDia(g.map(x => minManaus(x.hora)), r0.livre ? null : bF.jorDe(r0.funcionario_id, dowDe(r0.data)), r0.livre); g.forEach((x, i) => x.tipo = T.tipos[i]); }
         for (const r of rs) out.push({ id: r.id, funcionario_id: r.funcionario_id, nome: r.nome, data: r.data, hora: hhmm(minManaus(r.hora)), tipo: r.tipo, origem: r.origem, obs: r.obs, anulado: r.anulado, anulado_obs: r.anulado_obs, por: r.usuario_nome, foto: !!r.tem_foto });
         return json(req, out);
       }
