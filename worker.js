@@ -190,7 +190,11 @@ const PONTO_DDL = ["create table if not exists ponto (id integer primary key, fu
   "insert or ignore into ponto_jornada_func(funcionario_id, dia, entrada, saida_almoco, volta_almoco, saida) select 19, d.dia, '08:00', '11:00', '12:00', '17:48' from (select 1 dia union all select 2 union all select 3 union all select 4 union all select 5) d where not exists (select 1 from migracao where nome='jornada_ravel')",
   "insert or ignore into migracao values('jornada_ravel')",
   // 02/12: ponto começou a valer em 02/12 — apaga as faltas/atrasos automáticos de antes (dia de teste); lançamento manual fica
-  "delete from presenca where auto=1 and data < '2026-12-02' and not exists (select 1 from migracao where nome='limpa_auto_0112')", "insert or ignore into migracao values('limpa_auto_0112')"];
+  "delete from presenca where auto=1 and data < '2026-12-02' and not exists (select 1 from migracao where nome='limpa_auto_0112')", "insert or ignore into migracao values('limpa_auto_0112')",
+  // 02/12: Nayana (serviços gerais), setor fora da produção
+  "insert or ignore into setor(nome, producao) values('Serviços Gerais', 0)",
+  "insert into funcionario(nome, setor_id) select 'Nayana', (select id from setor where nome='Serviços Gerais') where not exists (select 1 from funcionario where nome='Nayana') and not exists (select 1 from migracao where nome='pessoas_0212')",
+  "insert or ignore into migracao values('pessoas_0212')"];
 // reconhecimento facial: descritor de 128 números (face-api no tablet); o servidor confere a distância com os rostos cadastrados
 const USA_PONTO = "(f.pin_hash is not null or exists (select 1 from ponto_rosto r where r.funcionario_id=f.id))";
 const LIMIAR_ROSTO = 0.5;
