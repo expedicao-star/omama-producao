@@ -99,6 +99,7 @@ th{color:var(--mut);font-weight:600;font-size:11px;text-transform:uppercase;lett
 .pcobs{margin-top:8px;font-size:12px;color:var(--mut);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .pcinfo em{font-style:normal}
 .semvalor th:nth-child(3),.semvalor th:nth-child(4),.semvalor th:nth-child(5),.semvalor td:nth-child(3),.semvalor td:nth-child(4),.semvalor td:nth-child(5){display:none}
+.pdesc{position:fixed;inset:0;z-index:40;background:#14111c;color:#fff;flex-direction:column;align-items:center;justify-content:center;gap:8px;cursor:pointer}.pdlogo{font-size:28px;font-weight:900;color:#9b7bf0;letter-spacing:.04em;margin-bottom:10px}.pdclk{font-size:120px;font-weight:800;line-height:1;font-variant-numeric:tabular-nums}.pddt{font-size:24px;color:#b9b3c9}.pddt::first-letter{text-transform:uppercase}.pdmsg{margin-top:28px;font-size:22px;color:#8f88a3}
 .ptopo{display:flex;justify-content:space-between;align-items:flex-end;gap:10px}.pclk{font-size:64px;font-weight:800;letter-spacing:.02em;line-height:1;font-variant-numeric:tabular-nums}
 .pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px}.pbt{background:#fff;border:1px solid var(--line);border-left:8px solid var(--line);border-radius:14px;padding:16px 14px;text-align:left;font:inherit;cursor:pointer;color:var(--txt)}
 .pbt b{display:block;font-size:20px}.pbt small{display:block;color:var(--mut);font-size:14px;margin-top:2px}
@@ -2088,10 +2089,11 @@ const ptHoras=m=>{ m=Math.round(m||0); return Math.floor(m/60)+'h'+String(m%60).
 async function tPonto(){
   clearInterval(PT_REL); clearInterval(PT_Q); clearTimeout(PT_LOOP); ptPararCam();
   app.innerHTML=`<div class="ptopo"><div><div id="pclk" class="pclk"></div><div id="pdt" class="mut" style="font-size:16px"></div></div><div class="row" style="gap:14px;align-items:flex-end">${(document.querySelector('header .omama-r')||{outerHTML:''}).outerHTML.replace('class="omama-r"','class="omama-p"')}<button class="btn sec sm noprint" id="pvz" title="Voz ao bater o ponto"></button><button class="btn sec sm noprint" id="pfs">⛶ Tela cheia</button></div></div>
+    <div id="pdesc" class="pdesc" style="display:none"><div class="pdlogo">OMAMA</div><div id="pdclk" class="pdclk"></div><div id="pddt" class="pddt"></div><div class="pdmsg">Chegue perto para bater o ponto</div></div>
     <div class="pface"><div class="pcam pcamg"><video id="pfv" autoplay playsinline muted></video><div id="pfm" class="pfmsg">Ligando a câmera…</div></div></div>
     ${EU&&EU.admin?'<p class="mut" style="font-size:15px;margin-top:14px">Não reconheceu? Toque no seu nome e use o PIN.</p><div id="pgr" class="pgrid vazio">Carregando…</div>':'<div class="row" style="justify-content:center;margin-top:14px"><button class="btn sec" id="ppin" style="font-size:18px;padding:12px 22px">Não reconheceu? Bater com PIN</button></div>'}`;
   const vivo=()=>S.tab==='ponto'&&$('#pclk');
-  const rel=()=>{ if(!vivo()){ clearInterval(PT_REL); clearInterval(PT_Q); clearTimeout(PT_LOOP); ptPararCam(); return; } const d=new Date(); $('#pclk').textContent=d.toLocaleTimeString('pt-BR'); $('#pdt').textContent=d.toLocaleDateString('pt-BR',{weekday:'long',day:'2-digit',month:'long'}); };
+  const rel=()=>{ if(!vivo()){ clearInterval(PT_REL); clearInterval(PT_Q); clearTimeout(PT_LOOP); ptPararCam(); return; } const d=new Date(); $('#pclk').textContent=d.toLocaleTimeString('pt-BR'); if($('#pdclk')){ $('#pdclk').textContent=d.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}); $('#pddt').textContent=d.toLocaleDateString('pt-BR',{weekday:'long',day:'2-digit',month:'long'}); } $('#pdt').textContent=d.toLocaleDateString('pt-BR',{weekday:'long',day:'2-digit',month:'long'}); };
   rel(); PT_REL=setInterval(rel,1000);
   const vz=()=>$('#pvz').textContent=ptVozOn()?'🔊 Voz':'🔇 Voz'; vz();
   $('#pvz').onclick=()=>{ try{ localStorage.setItem('ptVoz',ptVozOn()?'0':'1'); }catch(e){} vz(); if(ptVozOn()) ptFalar('Voz ligada'); };
@@ -2115,10 +2117,16 @@ async function tPonto(){
   msg('Carregando o reconhecimento…');
   try{ await faceCarregar(); if(SPOOF_ON){ await spoofCarregar(); const pv=$('#pfv'); if(pv&&pv.videoWidth) await spoofNota(pv,{x:0,y:0,w:pv.videoWidth/2,h:pv.videoHeight/2}).catch(()=>{}); } }catch(e){ return msg((e.message||'Não carregou o reconhecimento.')+' Use o PIN.','bad'); }
   let cand=null, seguidos=0; const recente={};
+  // modo descanso: 20 s sem ninguém na frente → cobre a câmera com o relógio e olha só 1x por segundo; apareceu rosto (ou tocou na tela) → volta a câmera
+  let ultRosto=Date.now(), ocioso=false;
+  const setOcioso=v=>{ ocioso=v; const d=$('#pdesc'); if(d) d.style.display=v?'flex':'none'; if(!v) ultRosto=Date.now(); };
+  $('#pdesc').onclick=()=>setOcioso(false);
   const passo=async()=>{ if(!vivo()) return;
     if(pausa||$('#modal').innerHTML){ PT_LOOP=setTimeout(passo,500); return; }
     if(!ROST.length){ msg('Ninguém tem rosto cadastrado ainda (Ponto e banco de horas → Configurar).'); PT_LOOP=setTimeout(passo,3000); return; }
     let r=null; try{ r=await faceLer($('#pfv')); }catch(e){}
+    if(r){ ultRosto=Date.now(); if(ocioso) setOcioso(false); } else if(!ocioso&&Date.now()-ultRosto>20000) setOcioso(true);
+    if(ocioso){ PT_LOOP=setTimeout(passo,1000); return; }
     let nome=''; if(r&&r.tam>=0.18){ let bb=null; for(const x of ROST){ const d=faceDist(r.descritor,x.d); if(!bb||d<bb.d) bb={id:x.funcionario_id,d}; } if(bb&&bb.d<=0.45){ const pp=Q.pessoas.find(x=>x.id===bb.id); nome=pp?pp.nome:''; } }
     faceCaixa($('#pfv'),r,nome);
     if(!r){ cand=null; seguidos=0; msg('Olhe para a câmera'); }
