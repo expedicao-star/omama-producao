@@ -22,6 +22,8 @@ const fimExpediente = (iniMs) => {
   if (iniMs >= lim) lim = Date.UTC(dia[0], dia[1], dia[2] + 1) + 4 * 3600e3; // começou depois do horário (hora extra): vale até meia-noite
   return lim;
 };
+// almoço: 11h (Manaus) todo dia. O sistema só pausa; quem retoma é o apontador (Emanuel, 02/12/2026)
+const almoco = (iniMs) => { const l = new Date(iniMs - 4 * 3600e3), a = Date.UTC(l.getUTCFullYear(), l.getUTCMonth(), l.getUTCDate(), 11) + 4 * 3600e3; return iniMs < a ? a : null; };
 let ultAutoPausa = 0;
 async function autoPausa(DB) {
   if (Date.now() - ultAutoPausa < 60000) return; ultAutoPausa = Date.now();
@@ -29,12 +31,13 @@ async function autoPausa(DB) {
     where oo.status='produzindo' and oo.inicio_atual is not null and t.espera=0`); // espera (aguardando estufa, estufa) continua contando de noite
   const st = [];
   for (const r of rs) {
-    const ini = Date.parse(r.inicio_atual.replace(' ', 'T') + 'Z'), lim = fimExpediente(ini);
+    const ini = Date.parse(r.inicio_atual.replace(' ', 'T') + 'Z'), fimDia = fimExpediente(ini), alm = almoco(ini);
+    const ehAlm = alm !== null && alm < fimDia, lim = ehAlm ? alm : fimDia;
     if (!(Date.now() >= lim)) continue;
     const fim = new Date(lim).toISOString().slice(0, 19).replace('T', ' ');
     st.push(DB.prepare("update op_operacao set status='pausado', minutos=minutos+?, inicio_atual=null where id=? and status='produzindo'").bind((lim - ini) / 60000, r.id),
-      DB.prepare('insert into op_pausa(op_operacao_id, motivo, obs, funcionario_id, inicio) values(?,?,?,?,?)').bind(r.id, 'Fim do expediente', 'pausa automática do sistema', r.funcionario_id || null, fim),
-      evento(DB, r.op_id, `Sistema pausou ${r.nome} no fim do expediente (cronômetro tinha ficado ligado)`));
+      DB.prepare('insert into op_pausa(op_operacao_id, motivo, obs, funcionario_id, inicio) values(?,?,?,?,?)').bind(r.id, ehAlm ? 'Almoço / intervalo' : 'Fim do expediente', 'pausa automática do sistema', r.funcionario_id || null, fim),
+      evento(DB, r.op_id, ehAlm ? `Sistema pausou ${r.nome} no almoço (11h). Quem retoma é o apontador` : `Sistema pausou ${r.nome} no fim do expediente (cronômetro tinha ficado ligado)`));
   }
   if (st.length) await DB.batch(st);
 }
