@@ -2136,7 +2136,8 @@ async function tPonto(){
       else if(recente[best.id]&&Date.now()-recente[best.id]<60000){ msg('Ponto já batido agora há pouco ✓','ok'); }
       else { seguidos=cand===best.id?seguidos+1:1; cand=best.id; msg('Reconhecendo…');
         if(seguidos>=2){ const p=Q.pessoas.find(x=>x.id===best.id); cand=null; seguidos=0;
-          if(p){ pausa=true; const v=await ptVivo(p,$('#pfv'),msg,ROST,r.descritor); faceCaixa($('#pfv'),null);
+          // 02/12: virar o rosto desligado (fazia fila); o Emanuel acompanha a batida e as fotos ficam guardadas pra conferir
+          if(p){ pausa=true; const v=PT_VIRAR?await ptVivo(p,$('#pfv'),msg,ROST,r.descritor):{descritor:r.descritor,foto:fotoDe($('#pfv')),vivo:null}; faceCaixa($('#pfv'),null);
             if(!v){ setTimeout(()=>{ pausa=false; },3500); }
             else await ptConfirmaRosto(p,v.descritor,$('#pfv'),ok=>{ if(ok) recente[p.id]=Date.now(); pausa=false; carregar(); },v.foto,v.vivo); } } } }
     PT_LOOP=setTimeout(passo,120); };
@@ -2168,7 +2169,7 @@ async function ptVoz(fid, tipo, nome){ if(!ptVozOn()) return; const k=ptSaudacao
   catch(e){ ptFalar(ptSaudacao(tipo,nome)); } }
 try{ window.speechSynthesis&&speechSynthesis.getVoices(); }catch(e){}
 // tela de sucesso da batida
-function ptSucesso(r, depois, ms=2000){
+function ptSucesso(r, depois, ms=1500){
   if(r.funcionario_id) ptVoz(r.funcionario_id, r.tipo, r.nome); else ptFalar(ptSaudacao(r.tipo, r.nome));
   modal(`<div class="pok"><div class="pokv">✓</div><div style="font-size:30px;font-weight:800">${esc(r.tipo)} ${esc(r.hora)}</div><div style="font-size:22px">${esc(r.nome)}</div>
     ${r.antecipada?'<p class="midc" style="font-size:18px;font-weight:700">Saída antecipada (código usado)</p>':''}${r.atraso?`<p class="midc" style="font-size:18px;font-weight:700">Atraso de ${r.atraso} min</p>`:''}${r.pausou.length?`<p class="mut" style="font-size:16px">Pausado: ${r.pausou.map(esc).join(', ')}</p>`:''}</div>`);
@@ -2191,10 +2192,11 @@ function ptCodigo(p, dados, enviar, depois){
     try{ const r=await enviar(cod); clearTimeout(t); ptSucesso(r,()=>depois(true)); }
     catch(e){ enviando=false; cod=''; dots(); if(e.message!=='401') toast(e.message,1); } });
 }
+const PT_VIRAR=false; // prova de vida (virar o rosto): true liga de novo
 function ptConfirmaRosto(p, descritor, video, depois, fotoPronta, vivo){
-  let n=2, t=null, foi=false; const foto=fotoPronta||fotoDe(video);
+  let n=1, t=null, foi=false; const foto=fotoPronta||fotoDe(video);
   modal(`<div class="pok"><div style="font-size:34px;font-weight:800">${esc(p.nome)}</div><p style="font-size:20px;margin:6px 0 18px">Vai bater: <b>${esc(p.proxima)}</b>${vivo?`<br><span class="mut" style="font-size:13px">conferência de rosto real: ${vivo.real} / ${vivo.live}</span>`:''}</p>
-    <div class="row" style="justify-content:center;gap:12px"><button class="btn ok" id="rok" style="font-size:20px;padding:16px 26px">✓ Bater (<span id="rn">2</span>)</button><button class="btn sec" id="rno" style="font-size:18px;padding:16px 20px">Não sou eu</button></div></div>`);
+    <div class="row" style="justify-content:center;gap:12px"><button class="btn ok" id="rok" style="font-size:20px;padding:16px 26px">✓ Bater (<span id="rn">1</span>)</button><button class="btn sec" id="rno" style="font-size:18px;padding:16px 20px">Não sou eu</button></div></div>`);
   $('#mbg').onclick=null;
   const fim=ok=>{ clearInterval(t); depois(ok); };
   const bater=async()=>{ if(foi) return; foi=true; clearInterval(t);
