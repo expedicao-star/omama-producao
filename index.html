@@ -1226,7 +1226,7 @@ async function tPainel(tv){
   if(tv) return tTV(d,ef,mp);
   const k=(n,t,c)=>`<div class="card" style="text-align:center"><div style="font-size:34px;font-weight:800;color:${c||'var(--amb)'}">${n}</div><div class="mut">${t}</div></div>`;
   const maxE=Math.max(1,...d.estagios.map(e=>e.pecas));
-  const ST={falta_injustificada:'falta',falta_justificada:'falta justificada',atestado:'atestado',atraso:'atraso',folga:'folga/férias'};
+  const ST={falta_injustificada:'falta',falta_justificada:'falta justificada',atestado:'atestado',atraso:'atraso',atraso_justificado:'atraso justificado',folga:'folga/férias'};
   app.innerHTML=`<div class="row" style="justify-content:space-between"><h2 style="margin:0">Painel da fábrica · ${new Date().toLocaleString('pt-BR',{weekday:'long',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}</h2><button class="btn sec sm" id="tv">${tv?'Sair do modo TV':'Modo TV'}</button></div><br>
     <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(160px,1fr))">${k(d.ops.n,'OPs abertas')}${k(fmt(d.ops.pecas),'peças em produção')}${k(d.atrasadas.length,'OPs atrasadas',d.atrasadas.length?'var(--bad)':'var(--ok)')}${k(d.hojeProd.ops,'operações finalizadas hoje')}${k(fmt(d.semanaProd.pecas),'peças finalizadas na semana','var(--ok)')}${k(fmt(d.envios.pecas),'peças enviadas na semana')}${k(fmt(d.defeitos),'defeitos na semana',d.defeitos?'var(--bad)':'var(--ok)')}${k(d.faltas.length,'faltas/atrasos hoje',d.faltas.length?'var(--mid)':'var(--ok)')}</div>
     <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(360px,1fr));margin-top:10px">
@@ -1264,7 +1264,7 @@ async function tSemana(){
   const [s,s0,r,df,pr,c,mp,pn,ap,cu,cu0]=await Promise.all([api(`/api/semana?de=${de}&ate=${ate}`),api(`/api/semana?de=${de0}&ate=${ate0}`),api(`/api/relatorio?de=${de}&ate=${ate}`),api(`/api/defeitos/resumo?de=${de}&ate=${ate}`),api(`/api/presenca?de=${de}&ate=${ate}`),
     api('/api/comercial').catch(nada),api('/api/mapa').catch(nada),api('/api/painel').catch(nada),api(`/api/apontamentos-estranhos?de=${de}&ate=${ate}`).catch(nada),api(`/api/custos?de=${de}&ate=${ate}`).catch(nada),api(`/api/custos?de=${de0}&ate=${ate0}`).catch(nada)]);
   const hoje=hojeISO(), atual=de<=hoje&&hoje<=ate, cor=p=>p>=100?'ok':p>=80?'midc':'bad';
-  const ST={falta_injustificada:'Falta não justificada',falta_justificada:'Falta justificada',atestado:'Atestado',atraso:'Atraso / saída cedo',folga:'Folga / férias'};
+  const ST={falta_injustificada:'Falta não justificada',falta_justificada:'Falta justificada',atestado:'Atestado',atraso:'Atraso / saída cedo',atraso_justificado:'Atraso justificado',folga:'Folga / férias'};
   const opsDe=x=>[...x.finalizadas,...((x.historico_sensio||{}).finalizadas||[])].filter(o=>+o.codigo<100000), pecas=x=>opsDe(x).reduce((a,o)=>a+o.qtd,0), bancos=x=>opsDe(x).filter(o=>/^Banco/.test(o.nome)).reduce((a,o)=>a+o.qtd,0);
   const saidas=x=>{ const m={}; (x.envios||[]).forEach(e=>{ m[e.numero]=m[e.numero]||{numero:e.numero,cliente:e.cliente,pecas:0}; m[e.numero].pecas+=e.pecas||0; }); (x.envios_manuais||[]).forEach(e=>{ m[e.numero]=m[e.numero]||{numero:e.numero,cliente:e.cliente,pecas:0}; m[e.numero].pecas+=e.pecas||0; }); ((x.historico_sensio||{}).faturamento||[]).forEach(n=>{ const k=String(n.numero); if(!m[k]) m[k]={numero:k,cliente:n.cliente,pecas:null,nf:n.nf}; }); return Object.values(m); };
   const peds=c?c.pedidos:[], novos=(a,b)=>peds.filter(p=>p.data_pagamento&&p.data_pagamento>=a&&p.data_pagamento<=b);
@@ -2447,7 +2447,7 @@ async function ptConfig(){
 }
 
 // ===== assiduidade (só lança faltas e atrasos; quem não tem lançamento estava presente)
-const PRES={falta_injustificada:['Falta não justificada','bad'],falta_justificada:['Falta justificada','midc'],atestado:['Atestado','blue'],atraso:['Atraso / saída cedo','midc'],folga:['Folga / férias','mut']};
+const PRES={falta_injustificada:['Falta não justificada','bad'],falta_justificada:['Falta justificada','midc'],atestado:['Atestado','blue'],atraso:['Atraso / saída cedo','midc'],atraso_justificado:['Atraso justificado','blue'],folga:['Folga / férias','mut']};
 const TAGC={bad:'background:#fbe3e1;color:#b2362d',midc:'background:#fbefd3;color:#94690d',blue:'background:#e1eefb;color:#2d6aa3',mut:'background:#f0edf7;color:var(--mut)'};
 function semanaDe(iso){ const d=new Date(iso+'T12:00'); d.setDate(d.getDate()-((d.getDay()+6)%7)); const f=new Date(d); f.setDate(d.getDate()+6); const x=v=>v.toISOString().slice(0,10); return [x(d),x(f)]; }
 async function tAssid(){
@@ -2464,10 +2464,10 @@ async function tAssid(){
       <div class="row"><button class="btn sec sm" id="ap">◀</button><button class="btn sec sm" id="ah">Esta semana</button><button class="btn sec sm" id="an">▶</button></div></div>
     <div id="al" class="vazio">Carregando…</div>`;
   $('#ap').onclick=()=>mv(-1); $('#an').onclick=()=>mv(1); $('#ah').onclick=()=>{ S.dia=null; tAssid(); };
-  $('#lt').querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{ tipo=b.dataset.s; $('#lt').querySelectorAll('[data-s]').forEach(x=>x.classList.toggle('on',x===b)); $('#lmin').style.display=tipo==='atraso'?'':'none'; });
+  $('#lt').querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{ tipo=b.dataset.s; $('#lt').querySelectorAll('[data-s]').forEach(x=>x.classList.toggle('on',x===b)); $('#lmin').style.display=/^atraso/.test(tipo)?'':'none'; });
   $('#lg').onclick=tenta(async()=>{
     const fid=+$('#lp').value, dia=$('#ld').value; if(!fid) throw new Error('Escolha a pessoa'); if(!dia) throw new Error('Escolha o dia');
-    const minutos=tipo==='atraso'?+$('#lmin').value:null; if(tipo==='atraso'&&!(minutos>0)) throw new Error('Informe os minutos');
+    const minutos=/^atraso/.test(tipo)?+$('#lmin').value:null; if(/^atraso/.test(tipo)&&!(minutos>0)) throw new Error('Informe os minutos');
     const obs=$('#lo').value.trim(); if(tipo==='falta_justificada'&&!obs) throw new Error('Escreva o motivo da falta');
     await api('/api/presenca',{data:dia,funcionario_id:fid,status:tipo,minutos,obs:obs||null});
     toast(B.funcionarios.find(f=>f.id===fid).nome+': '+PRES[tipo][0]+' lançado'); S.dia=dia; tAssid();
@@ -2485,11 +2485,11 @@ async function tAssid(){
   $('#al').querySelectorAll('[data-ed]').forEach(b=>b.onclick=()=>{ const r=l.find(x=>x.id===+b.dataset.ed); let st=r.status;
     modal(`<h2 style="margin-top:0">Editar · ${esc(r.nome)} · ${brData(r.data)}</h2>
       <div class="row" id="et">${Object.entries(PRES).map(([k,[n,c]])=>`<button class="st ${c} ${k===st?'on':''}" data-s="${k}">${n}</button>`).join('')}</div>
-      <div class="row" style="margin-top:10px"><input id="emin" type="number" min="1" inputmode="numeric" placeholder="Minutos" value="${r.minutos||''}" style="width:110px;${st==='atraso'?'':'display:none'}"><input id="eo" placeholder="Motivo / observação (ex.: trouxe atestado)" value="${esc(r.obs||'')}" style="flex:1;min-width:200px"></div>
+      <div class="row" style="margin-top:10px"><input id="emin" type="number" min="1" inputmode="numeric" placeholder="Minutos" value="${r.minutos||''}" style="width:110px;${/^atraso/.test(st)?'':'display:none'}"><input id="eo" placeholder="Motivo / observação (ex.: trouxe atestado)" value="${esc(r.obs||'')}" style="flex:1;min-width:200px"></div>
       <div class="row" style="margin-top:12px"><button class="btn" id="eok">Salvar</button><button class="btn sec" id="ev">Voltar</button></div>`);
-    $('#et').querySelectorAll('[data-s]').forEach(x=>x.onclick=()=>{ st=x.dataset.s; $('#et').querySelectorAll('[data-s]').forEach(y=>y.classList.toggle('on',y===x)); $('#emin').style.display=st==='atraso'?'':'none'; });
+    $('#et').querySelectorAll('[data-s]').forEach(x=>x.onclick=()=>{ st=x.dataset.s; $('#et').querySelectorAll('[data-s]').forEach(y=>y.classList.toggle('on',y===x)); $('#emin').style.display=/^atraso/.test(st)?'':'none'; });
     $('#ev').onclick=()=>modal('');
-    $('#eok').onclick=tenta(async()=>{ const minutos=st==='atraso'?+$('#emin').value:null; if(st==='atraso'&&!(minutos>0)) throw new Error('Informe os minutos');
+    $('#eok').onclick=tenta(async()=>{ const minutos=/^atraso/.test(st)?+$('#emin').value:null; if(/^atraso/.test(st)&&!(minutos>0)) throw new Error('Informe os minutos');
       const obs=$('#eo').value.trim(); if(st==='falta_justificada'&&!obs) throw new Error('Escreva o motivo da falta');
       await api('/api/presenca',{data:r.data,funcionario_id:r.funcionario_id,status:st,minutos,obs:obs||null}); modal(''); toast(r.nome+': '+PRES[st][0]); tAssid(); }); });
   $('#al').querySelectorAll('[data-x]').forEach(b=>b.onclick=()=>{ const r=l.find(x=>x.id===+b.dataset.x);
