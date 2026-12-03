@@ -2332,7 +2332,8 @@ const app = {
             porPeca: Object.values(f.porPeca).map(v => ({ ...v, pecas: Math.round(v.pecas * 10) / 10 })),
             sem_registro: x.sem_registro || 0, rt_feitos: x.rt_feitos || 0, rt_minutos: x.rt_minutos || 0,
             defeitos: d.regs || 0, pecas_defeito: d.pecas || 0, rts_gerados: d.rts || 0, semanas };
-        }).sort((a, b) => (b.eficiencia ?? -1) - (a.eficiencia ?? -1) || b.pecas - a.pecas || a.nome.localeCompare(b.nome));
+        }).filter(f => f.dias > 0 || f.rt_feitos > 0 || metas.some(m => m.funcionario_id === f.id)) // só quem produz: sem meta e sem etapa no período (admin, foguista, manutenção…) não aparece
+          .sort((a, b) => (b.eficiencia ?? -1) - (a.eficiencia ?? -1) || b.pecas - a.pecas || a.nome.localeCompare(b.nome));
         return json(req, { lista });
       }
 
