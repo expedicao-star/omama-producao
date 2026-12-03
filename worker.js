@@ -194,7 +194,12 @@ const PONTO_DDL = ["create table if not exists ponto (id integer primary key, fu
   // 02/12: Nayana (serviços gerais), setor fora da produção
   "insert or ignore into setor(nome, producao) values('Serviços Gerais', 0)",
   "insert into funcionario(nome, setor_id) select 'Nayana', (select id from setor where nome='Serviços Gerais') where not exists (select 1 from funcionario where nome='Nayana') and not exists (select 1 from migracao where nome='pessoas_0212')",
-  "insert or ignore into migracao values('pessoas_0212')"];
+  "insert or ignore into migracao values('pessoas_0212')",
+  // 03/12: turno da noite (foguistas, ~18h às ~6h, revezam): batida antes do meio-dia conta no turno do dia anterior. Enquanto não tiver escala definida, ficam como ponto livre (só horas)
+  "alter table funcionario add column noturno int not null default 0",
+  "update funcionario set noturno=1, ponto_livre=1 where setor_id=(select id from setor where nome='Foguista') and not exists (select 1 from migracao where nome='noturno_foguistas')",
+  "update ponto set data=date(data, '-1 day') where funcionario_id in (select id from funcionario where noturno=1) and cast(strftime('%H', datetime(hora, '-4 hours')) as int) < 12 and data=date(datetime(hora, '-4 hours')) and not exists (select 1 from migracao where nome='noturno_foguistas')",
+  "insert or ignore into migracao values('noturno_foguistas')"];
 // reconhecimento facial: descritor de 128 números (face-api no tablet); o servidor confere a distância com os rostos cadastrados
 const USA_PONTO = "(f.pin_hash is not null or exists (select 1 from ponto_rosto r where r.funcionario_id=f.id))";
 const LIMIAR_ROSTO = 0.5;
@@ -229,6 +234,9 @@ const VOZ_FRASE = { dia: 'Bom dia', tarde: 'Boa tarde', noite: 'Boa noite', almo
 const pinHash = (id, pin) => sha256('omama-ponto:' + id + ':' + pin);
 const codHash = (id, data, cod) => sha256('omama-saida:' + id + ':' + data + ':' + cod);
 const hm = s => { if (!s) return null; const [h, m] = String(s).split(':').map(Number); return h * 60 + (m || 0); };
+// minutos desde 00:00 (Manaus) do dia do TURNO: batida de madrugada do turno da noite dá > 1440
+const minTurno = (hora, data) => (Date.parse(hora.replace(' ', 'T') + 'Z') - 4 * 3600e3 - Date.parse(data + 'T00:00:00Z')) / 60000;
+const NOITE_ATE = 12 * 60; // turno da noite: batida antes do meio-dia é do turno de ontem
 const minManaus = hora => { const x = new Date(Date.parse(hora.replace(' ', 'T') + 'Z') - 4 * 3600e3); return x.getUTCHours() * 60 + x.getUTCMinutes() + x.getUTCSeconds() / 60; };
 const hhmm = min => { const m = Math.round(min); return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); };
 const dataManaus = hora => dIso(new Date(Date.parse(hora.replace(' ', 'T') + 'Z') - 4 * 3600e3));
@@ -273,9 +281,9 @@ async function pontoDias(DB, de, ate, fids) {
     const bs = porP.get(fid + '|' + d) || [], val = bs.filter(x => !x.anulado), pr = prP.get(fid + '|' + d) || null;
     const antes = d < b.inicio || d > lim;
     const c = antes ? { trabalhado: 0, previsto: 0, saldo: 0, atraso: 0, saiu_cedo: 0, aberto: false, incompleto: false, util: false }
-      : calcPonto(val.map(x => minManaus(x.hora)), b.livre.has(fid) ? null : b.jorDe(fid, dowDe(d)), pr && pr.status, b.fer.has(d), b.tol, d === hoje);
+      : calcPonto(val.map(x => minTurno(x.hora, x.data)), b.livre.has(fid) ? null : b.jorDe(fid, dowDe(d)), pr && pr.status, b.fer.has(d), b.tol, d === hoje);
     if (b.livre.has(fid)) c.saldo = 0; // livre: só conta as horas, não tem banco
-    const TT = tiposDia(val.map(x => minManaus(x.hora)), b.livre.has(fid) ? null : b.jorDe(fid, dowDe(d)), b.livre.has(fid));
+    const TT = tiposDia(val.map(x => minTurno(x.hora, x.data)), b.livre.has(fid) ? null : b.jorDe(fid, dowDe(d)), b.livre.has(fid));
     let i = 0; const batidas = bs.map(x => ({ id: x.id, hora: hhmm(minManaus(x.hora)), tipo: x.anulado ? 'anulada' : TT.tipos[i++], origem: x.origem, obs: x.obs, anulado: x.anulado, anulado_obs: x.anulado_obs, foto: !!x.foto, por: x.usuario_nome }));
     return { data: d, dow: dowDe(d), livre: b.livre.has(fid), feriado: b.fer.has(d), fora_periodo: antes, hoje: d === hoje, batidas, presenca: pr, ...c };
   } };
@@ -857,11 +865,11 @@ const app = {
         await fecharPonto(DB).catch(e => console.log('fecharPonto', e && e.message));
       }
       if (p === '/api/ponto/quadro') {
-        const [fs, bs, b] = await Promise.all([all(DB, 'select f.id, f.nome, f.setor_id, s.nome setor, f.pin_hash is not null tem_pin, (select count(*) from ponto_rosto r where r.funcionario_id=f.id) rostos, coalesce(f.ponto_livre,0) livre from funcionario f left join setor s on s.id=f.setor_id where f.ativo=1 order by f.nome'),
-          all(DB, 'select funcionario_id, hora from ponto where data=? and anulado=0 order by hora', hojeManaus()), pontoBase(DB)]);
-        const hoje0 = hojeManaus();
-        return json(req, { hoje: hoje0, trava: b.trava, pessoas: fs.map(f => { const h = bs.filter(x => x.funcionario_id === f.id).map(x => hhmm(minManaus(x.hora)));
-          const jj = f.livre ? null : b.jorDe(f.id, dowDe(hoje0)), ms = h.map(hm), nw = minManaus(agora()), T = tiposDia(ms, jj, f.livre), T2 = tiposDia([...ms, Math.max(nw, ms[ms.length - 1] || 0)], jj, f.livre);
+        const [fs, bs, b] = await Promise.all([all(DB, 'select f.id, f.nome, f.setor_id, s.nome setor, f.pin_hash is not null tem_pin, (select count(*) from ponto_rosto r where r.funcionario_id=f.id) rostos, coalesce(f.ponto_livre,0) livre, coalesce(f.noturno,0) noturno from funcionario f left join setor s on s.id=f.setor_id where f.ativo=1 order by f.nome'),
+          all(DB, 'select funcionario_id, data, hora from ponto where data>=? and anulado=0 order by hora', dIso(new Date(Date.parse(hojeManaus() + 'T12:00:00Z') - 864e5))), pontoBase(DB)]);
+        const hoje0 = hojeManaus(), ontem0 = dIso(new Date(Date.parse(hoje0 + 'T12:00:00Z') - 864e5)), relog = minManaus(agora());
+        return json(req, { hoje: hoje0, trava: b.trava, pessoas: fs.map(f => { const dt = f.noturno && relog < NOITE_ATE ? ontem0 : hoje0, bx = bs.filter(x => x.funcionario_id === f.id && x.data === dt), h = bx.map(x => hhmm(minManaus(x.hora)));
+          const jj = f.livre ? null : b.jorDe(f.id, dowDe(dt)), ms = bx.map(x => minTurno(x.hora, dt)), nw = minTurno(agora(), dt), T = tiposDia(ms, jj, f.livre), T2 = tiposDia([...ms, Math.max(nw, ms[ms.length - 1] || 0)], jj, f.livre);
           return { ...f, tem_pin: !!f.tem_pin, tem_rosto: f.rostos > 0, batidas: h, tipos: T.tipos, dentro: T.aberto, proxima: T2.tipos[T2.tipos.length - 1] }; }) });
       }
       if (p === '/api/ponto/fora') { // quem não pode iniciar etapa (trava ligada): usa o ponto e não está dentro
@@ -886,9 +894,10 @@ const app = {
           if (!f.pin_hash) return json(req, { erro: f.nome + ' não tem PIN. Bata pelo rosto ou peça um PIN ao administrador.' }, 400);
           if (await pinHash(f.id, String(body.pin || '')) !== f.pin_hash) return json(req, { erro: 'PIN errado' }, 400);
         }
-        const hoje = hojeManaus(), ant = await all(DB, 'select hora from ponto where funcionario_id=? and data=? and anulado=0 order by hora', f.id, hoje);
+        const hoje = f.noturno && minManaus(agora()) < NOITE_ATE ? dIso(new Date(Date.parse(hojeManaus() + 'T12:00:00Z') - 864e5)) : hojeManaus(); // turno da noite: de madrugada ainda é o turno de ontem
+        const ant = await all(DB, 'select hora from ponto where funcionario_id=? and data=? and anulado=0 order by hora', f.id, hoje);
         if (ant.length && minDesde(ant[ant.length - 1].hora) < 2) return json(req, { erro: 'Você acabou de bater o ponto (' + hhmm(minManaus(ant[ant.length - 1].hora)) + ')' }, 400);
-        const now = agora(), bB = await pontoBase(DB), jB = f.ponto_livre ? null : bB.jorDe(f.id, dowDe(hoje)), antMin = ant.map(x => minManaus(x.hora)), nowMin = minManaus(now);
+        const now = agora(), bB = await pontoBase(DB), jB = f.ponto_livre ? null : bB.jorDe(f.id, dowDe(hoje)), antMin = ant.map(x => minTurno(x.hora, hoje)), nowMin = minTurno(now, hoje);
         const TA = tiposDia(antMin, jB, f.ponto_livre), TB = tiposDia([...antMin, nowMin], jB, f.ponto_livre), tipo = TB.tipos[TB.tipos.length - 1];
         // janela do almoço: saída só até almoço+25; volta só a partir de almoço+50 (no meio não deixa bater)
         if (jB && jB.saida_almoco && jB.saida && !bB.fer.has(hoje)) { const sa = hm(jB.saida_almoco), ate = sa + ALM_SAIDA_ATE, vol = sa + ALM_VOLTA_DE;
@@ -1022,7 +1031,7 @@ const app = {
           where p.data between ? and ?${fid ? ' and p.funcionario_id=' + fid : ''} order by p.data desc, f.nome, p.hora`, mes + '-01', mes + '-31');
         const out = [], bF = await pontoBase(DB), grp = {};
         for (const r of [...rs].sort((a, b) => a.hora < b.hora ? -1 : 1)) { if (r.anulado) { r.tipo = 'anulada'; continue; } (grp[r.funcionario_id + '|' + r.data] = grp[r.funcionario_id + '|' + r.data] || []).push(r); }
-        for (const g of Object.values(grp)) { const r0 = g[0], T = tiposDia(g.map(x => minManaus(x.hora)), r0.livre ? null : bF.jorDe(r0.funcionario_id, dowDe(r0.data)), r0.livre); g.forEach((x, i) => x.tipo = T.tipos[i]); }
+        for (const g of Object.values(grp)) { const r0 = g[0], T = tiposDia(g.map(x => minTurno(x.hora, x.data)), r0.livre ? null : bF.jorDe(r0.funcionario_id, dowDe(r0.data)), r0.livre); g.forEach((x, i) => x.tipo = T.tipos[i]); }
         for (const r of rs) out.push({ id: r.id, funcionario_id: r.funcionario_id, nome: r.nome, data: r.data, hora: hhmm(minManaus(r.hora)), tipo: r.tipo, origem: r.origem, obs: r.obs, anulado: r.anulado, anulado_obs: r.anulado_obs, por: r.usuario_nome, foto: !!r.tem_foto });
         return json(req, out);
       }
@@ -1037,8 +1046,9 @@ const app = {
         if (!String(body.obs || '').trim()) return json(req, { erro: 'Escreva o motivo do ajuste (ex.: esqueceu de bater)' }, 400);
         const utc = new Date(Date.parse(d + 'T' + h + ':00Z') + 4 * 3600e3).toISOString().slice(0, 19).replace('T', ' ');
         if (utc > agora()) return json(req, { erro: 'Não dá pra lançar batida no futuro' }, 400);
-        await DB.prepare("insert into ponto(funcionario_id, data, hora, origem, obs, usuario_nome) values(?,?,?,'ajuste',?,?)").bind(f.id, d, utc, String(body.obs).trim(), usuario.nome || usuario.login).run();
-        await assidPeloPonto(DB, d, d, f.id);
+        const dTurno = f.noturno && hm(h) < NOITE_ATE ? dIso(new Date(Date.parse(d + 'T12:00:00Z') - 864e5)) : d; // turno da noite: madrugada vai pro turno do dia anterior
+        await DB.prepare("insert into ponto(funcionario_id, data, hora, origem, obs, usuario_nome) values(?,?,?,'ajuste',?,?)").bind(f.id, dTurno, utc, String(body.obs).trim(), usuario.nome || usuario.login).run();
+        await assidPeloPonto(DB, dTurno, dTurno, f.id);
         return json(req, { ok: true });
       }
       if ((m = p.match(/^\/api\/ponto\/(\d+)\/anular$/)) && req.method === 'POST') {
