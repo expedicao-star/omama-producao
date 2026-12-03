@@ -2349,7 +2349,8 @@ const app = {
         // etapa finalizada sem ninguém no nome: divide entre quem é do setor e trabalhou no dia, com mais peso pra quem tem mais peça no nome (Emanuel, 03/12/2026)
         const semDono = await all(DB, `select oo.op_id, oo.tempo_unit_min tu, t.nome tipo, t.setor_id, op.qtd, i.nome item, date(oo.fim, '-4 hours') dia
           from op_operacao oo join op on op.id=oo.op_id join operacao_tipo t on t.id=oo.operacao_tipo_id join item i on i.id=op.item_id
-          where oo.status='finalizado' and oo.funcionario_id is null and t.espera=0 and coalesce(t.so_clique,0)=0 and op.tipo='OP' and date(oo.fim, '-4 hours') between ? and ?`, de, ate).catch(() => []);
+          where oo.status='finalizado' and oo.funcionario_id is null and t.espera=0 and coalesce(t.so_clique,0)=0 and op.tipo='OP' and date(oo.fim, '-4 hours') between ? and ?
+            and (t.nome='Marcenaria A' or not exists (select 1 from op_operacao x where x.op_id=oo.op_id and x.id<>oo.id and x.status='finalizado' and abs(julianday(x.fim)-julianday(oo.fim))*1440 < 2))`, de, ate).catch(() => []); // várias etapas no mesmo minuto = peça empurrada (feita antes): não divide, menos o corte (Marcenaria A), que acontece quando a OP nasce
         const own = {}; Object.values(P).forEach(f => own[f.id] = f.pecas_meta || 0);
         for (const s of semDono) {
           const g = grupoMeta(s.tipo), ch = chaveMeta(s.item); if (!g || !ch) continue;
