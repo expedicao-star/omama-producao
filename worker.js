@@ -2362,10 +2362,11 @@ const app = {
           const peso = f => 1, pt = cand.reduce((a, f) => a + peso(f), 0);
           for (const f of cand) { const meta = MF[f.id + '|' + g + '|' + ch] || metaMed, eq = eqT * peso(f) / pt;
             f.credito += eq / meta; f.pecas_meta += eq; f.dividido = (f.dividido || 0) + eq; if (!f.dias.size) f.dias.add(s.dia);
-            const z = f.pdia[s.dia] = f.pdia[s.dia] || { prod: 0, cron: 0, cronMeta: 0, prodCron: 0 }; z.prod += eq / meta * DIA_MIN;
+            const z = f.pdia[s.dia] = f.pdia[s.dia] || { prod: 0, cron: 0, cronMeta: 0, prodCron: 0 }; z.div = (z.div || 0) + eq / meta * DIA_MIN; // dividida: só completa até 100%, nunca passa
             const k = ch + '|' + g, pp = f.porPeca[k] = f.porPeca[k] || { peca: nomeChave(ch), etapa: NOME_GRUPO[g], pecas: 0, meta }; pp.pecas += eq; }
         }
-        const somaP = (f, k) => Object.entries(f.pdia).reduce((s, [d, z]) => s + (pontoDe && d >= pontoDe ? z[k] : 0), 0); // só dias com ponto
+        const somaP = (f, k) => Object.entries(f.pdia).reduce((s, [d, z]) => s + (pontoDe && d >= pontoDe ? (z[k] || 0) : 0), 0); // só dias com ponto
+        const prodT = f => { const o = somaP(f, 'prod'), dv = somaP(f, 'div'), pm = PM[f.id] || 0; return o + Math.min(dv, Math.max(0, pm - o)); }; // peça sem dono completa até a meta (100%), não empurra ninguém acima
         const lista = Object.values(P).map(f => {
           const x = X[f.id] || {}, d = D[f.id] || {}, dias = f.dias.size;
           const semanas = {}; Object.entries(f.semanas).forEach(([w, v]) => { if (v.dias.size && v.credito > 0) semanas[w] = Math.round(v.credito / v.dias.size * 100); });
@@ -2374,8 +2375,8 @@ const app = {
             porPeca: Object.values(f.porPeca).map(v => ({ ...v, pecas: Math.round(v.pecas * 10) / 10 })),
             sem_registro: x.sem_registro || 0, rt_feitos: x.rt_feitos || 0, rt_minutos: x.rt_minutos || 0,
             defeitos: d.regs || 0, pecas_defeito: d.pecas || 0, rts_gerados: d.rts || 0, semanas,
-            dividido: Math.round((f.dividido || 0) * 10) / 10, ponto_min: PM[f.id] || 0, prod_min: Math.round(somaP(f, 'prod')), cron_min: Math.round(somaP(f, 'cron')),
-            efic_ponto: pct(somaP(f, 'prod'), PM[f.id] || 0), apontamento: pct(somaP(f, 'cron'), PM[f.id] || 0), ritmo: pct(somaP(f, 'prodCron'), somaP(f, 'cronMeta')) };
+            dividido: Math.round((f.dividido || 0) * 10) / 10, ponto_min: PM[f.id] || 0, prod_min: Math.round(prodT(f)), cron_min: Math.round(somaP(f, 'cron')),
+            efic_ponto: pct(prodT(f), PM[f.id] || 0), apontamento: pct(somaP(f, 'cron'), PM[f.id] || 0), ritmo: pct(somaP(f, 'prodCron'), somaP(f, 'cronMeta')) };
         }).filter(f => f.dias > 0 || f.rt_feitos > 0 || metas.some(m => m.funcionario_id === f.id)) // só quem produz: sem meta e sem etapa no período (admin, foguista, manutenção…) não aparece
           .sort((a, b) => (b.efic_ponto ?? -1) - (a.efic_ponto ?? -1) || (b.eficiencia ?? -1) - (a.eficiencia ?? -1) || b.pecas - a.pecas || a.nome.localeCompare(b.nome));
         return json(req, { lista, ponto_desde: pontoDe });
