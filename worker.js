@@ -2306,7 +2306,7 @@ const app = {
         const ini = de < desde ? de : desde;
         const [metas, etapas, opsTodas, extra, defs, funcs] = await Promise.all([
           all(DB, 'select funcionario_id, grupo, chave, pecas_dia from meta_func'),
-          all(DB, `select oo.funcionario_id fid, oo.op_id, oo.tempo_unit_min tu, t.nome tipo, op.qtd, i.nome item, date(oo.fim, '-4 hours') dia
+          all(DB, `select oo.funcionario_id fid, oo.op_id, oo.tempo_unit_min tu, t.nome tipo, op.qtd, i.nome item, date(oo.fim, '-4 hours') dia, coalesce(oo.minutos,0) min, coalesce(oo.sem_registro,0) sr
             from op_operacao oo join op on op.id=oo.op_id join operacao_tipo t on t.id=oo.operacao_tipo_id join item i on i.id=op.item_id join funcionario f on f.id=oo.funcionario_id
             where oo.status='finalizado' and t.espera=0 and coalesce(t.so_clique,0)=0 and op.tipo='OP' and date(oo.fim, '-4 hours') between ? and ? ${fs}`, ini, ate),
           all(DB, `select oo.op_id, t.nome tipo, oo.tempo_unit_min tu from op_operacao oo join operacao_tipo t on t.id=oo.operacao_tipo_id
@@ -2321,7 +2321,8 @@ const app = {
         const MF = {}; metas.forEach(m => MF[m.funcionario_id + '|' + m.grupo + '|' + m.chave] = m.pecas_dia);
         const SG = {}; opsTodas.forEach(x => { const g = grupoMeta(x.tipo); if (!g) return; const k = x.op_id + '|' + g; SG[k] = SG[k] || { s: 0, n: 0 }; SG[k].s += Number(x.tu) || 0; SG[k].n++; });
         const seg = d => { const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() - ((x.getUTCDay() + 6) % 7)); return x.toISOString().slice(0, 10); };
-        const P = {}; funcs.forEach(f => P[f.id] = { ...f, credito: 0, pecas_meta: 0, dias: new Set(), sem_meta: 0, semanas: {}, porPeca: {} });
+        const P = {}; funcs.forEach(f => P[f.id] = { ...f, credito: 0, pecas_meta: 0, dias: new Set(), sem_meta: 0, semanas: {}, porPeca: {}, pdia: {} });
+        const DIA_MIN = 540; // meta é "por dia": 1 dia = 9h (7h–17h menos 1h de almoço)
         for (const e of etapas) {
           const f = P[e.fid]; if (!f) continue;
           const g = grupoMeta(e.tipo), ch = chaveMeta(e.item), meta = g && ch ? MF[e.fid + '|' + g + '|' + ch] : null;
@@ -2332,10 +2333,19 @@ const app = {
           if (meta) sw.credito += eq / meta;
           if (e.dia >= de && e.dia <= ate) {
             f.dias.add(e.dia);
+            { const z = f.pdia[e.dia] = f.pdia[e.dia] || { prod: 0, cron: 0, cronMeta: 0, prodCron: 0 }; if (!e.sr) z.cron += Number(e.min) || 0;
+              if (meta) { z.prod += eq / meta * DIA_MIN; if (!e.sr) { z.prodCron += eq / meta * DIA_MIN; z.cronMeta += Number(e.min) || 0; } } }
             if (meta) { f.credito += eq / meta; f.pecas_meta += eq; const k = ch + '|' + g, pp = f.porPeca[k] = f.porPeca[k] || { peca: nomeChave(ch), etapa: NOME_GRUPO[g], pecas: 0, meta }; pp.pecas += eq; } else f.sem_meta++;
           }
         }
         const X = {}; extra.forEach(x => X[x.id] = x); const D = {}; defs.forEach(d => D[d.id] = d);
+        // horas de ponto no período (o ponto começou em 02/12/2026)
+        const PM = {}; let pontoDe = null;
+        try { const pd = await pontoDias(DB, de, ate, funcs.map(f => f.id)); pontoDe = pd.base.inicio;
+          for (let d = new Date(de + 'T12:00:00Z'), k = 0; d.toISOString().slice(0, 10) <= ate && k < 93; d.setUTCDate(d.getUTCDate() + 1), k++) { const ds = d.toISOString().slice(0, 10); for (const f of funcs) PM[f.id] = (PM[f.id] || 0) + (Number(pd.dia(f.id, ds).trabalhado) || 0); }
+        } catch (e) { console.log('efic ponto', e && e.message); }
+        const pct = (a, b) => b > 0 ? Math.round(a / b * 100) : null;
+        const somaP = (f, k) => Object.entries(f.pdia).reduce((s, [d, z]) => s + (pontoDe && d >= pontoDe ? z[k] : 0), 0); // só dias com ponto
         const lista = Object.values(P).map(f => {
           const x = X[f.id] || {}, d = D[f.id] || {}, dias = f.dias.size;
           const semanas = {}; Object.entries(f.semanas).forEach(([w, v]) => { if (v.dias.size && v.credito > 0) semanas[w] = Math.round(v.credito / v.dias.size * 100); });
@@ -2343,10 +2353,12 @@ const app = {
             eficiencia: dias && f.credito > 0 ? Math.round(f.credito / dias * 100) : (dias ? 0 : null), metas_cumpridas: Math.round(f.credito * 100) / 100,
             porPeca: Object.values(f.porPeca).map(v => ({ ...v, pecas: Math.round(v.pecas * 10) / 10 })),
             sem_registro: x.sem_registro || 0, rt_feitos: x.rt_feitos || 0, rt_minutos: x.rt_minutos || 0,
-            defeitos: d.regs || 0, pecas_defeito: d.pecas || 0, rts_gerados: d.rts || 0, semanas };
+            defeitos: d.regs || 0, pecas_defeito: d.pecas || 0, rts_gerados: d.rts || 0, semanas,
+            ponto_min: PM[f.id] || 0, prod_min: Math.round(somaP(f, 'prod')), cron_min: Math.round(somaP(f, 'cron')),
+            efic_ponto: pct(somaP(f, 'prod'), PM[f.id] || 0), apontamento: pct(somaP(f, 'cron'), PM[f.id] || 0), ritmo: pct(somaP(f, 'prodCron'), somaP(f, 'cronMeta')) };
         }).filter(f => f.dias > 0 || f.rt_feitos > 0 || metas.some(m => m.funcionario_id === f.id)) // só quem produz: sem meta e sem etapa no período (admin, foguista, manutenção…) não aparece
-          .sort((a, b) => (b.eficiencia ?? -1) - (a.eficiencia ?? -1) || b.pecas - a.pecas || a.nome.localeCompare(b.nome));
-        return json(req, { lista });
+          .sort((a, b) => (b.efic_ponto ?? -1) - (a.efic_ponto ?? -1) || (b.eficiencia ?? -1) - (a.eficiencia ?? -1) || b.pecas - a.pecas || a.nome.localeCompare(b.nome));
+        return json(req, { lista, ponto_desde: pontoDe });
       }
 
       // aviso de cobrança pra expedição (qualquer usuário logado; só totais, sem detalhes)
