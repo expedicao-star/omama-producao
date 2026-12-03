@@ -2346,20 +2346,22 @@ const app = {
           for (let d = new Date(de + 'T12:00:00Z'), k = 0; d.toISOString().slice(0, 10) <= ate && k < 93; d.setUTCDate(d.getUTCDate() + 1), k++) { const ds = d.toISOString().slice(0, 10); for (const f of funcs) { const tr = Number(pd.dia(f.id, ds).trabalhado) || 0; PM[f.id] = (PM[f.id] || 0) + tr; if (tr > 0) PD[f.id + '|' + ds] = 1; } }
         } catch (e) { console.log('efic ponto', e && e.message); }
         const pct = (a, b) => b > 0 ? Math.round(a / b * 100) : null;
-        // etapa finalizada sem ninguém no nome (fora a regularização na criação da OP): divide entre quem é do setor e trabalhou no dia (Emanuel, 03/12/2026)
+        // etapa finalizada sem ninguém no nome: divide entre quem é do setor e trabalhou no dia, com mais peso pra quem tem mais peça no nome (Emanuel, 03/12/2026)
         const semDono = await all(DB, `select oo.op_id, oo.tempo_unit_min tu, t.nome tipo, t.setor_id, op.qtd, i.nome item, date(oo.fim, '-4 hours') dia
           from op_operacao oo join op on op.id=oo.op_id join operacao_tipo t on t.id=oo.operacao_tipo_id join item i on i.id=op.item_id
-          where oo.status='finalizado' and oo.funcionario_id is null and t.espera=0 and coalesce(t.so_clique,0)=0 and op.tipo='OP' and date(oo.fim, '-4 hours') between ? and ?
-            and oo.fim > datetime((select min(e.data) from op_evento e where e.op_id=op.id), '+30 minutes')
-            and not exists (select 1 from op_operacao x where x.op_id=oo.op_id and x.id<>oo.id and x.status='finalizado' and abs(julianday(x.fim)-julianday(oo.fim))*1440 < 2)`, de, ate).catch(() => []); // várias etapas fechadas no mesmo minuto = peça empurrada no sistema, não divide
+          where oo.status='finalizado' and oo.funcionario_id is null and t.espera=0 and coalesce(t.so_clique,0)=0 and op.tipo='OP' and date(oo.fim, '-4 hours') between ? and ?`, de, ate).catch(() => []);
+        const own = {}; Object.values(P).forEach(f => own[f.id] = f.pecas_meta || 0);
         for (const s of semDono) {
           const g = grupoMeta(s.tipo), ch = chaveMeta(s.item); if (!g || !ch) continue;
           const doSetor = Object.values(P).filter(f => f.setor_id === s.setor_id);
           let cand = doSetor.filter(f => PD[f.id + '|' + s.dia]); if (!cand.length) cand = doSetor.filter(f => f.dias.has(s.dia)); if (!cand.length) cand = doSetor;
           if (!cand.length) continue;
-          const so = SG[s.op_id + '|' + g], share = so && so.s > 0 ? (Number(s.tu) || 0) / so.s : 1 / ((so && so.n) || 1), eq = Number(s.qtd) * share / cand.length;
-          for (const f of cand) { const meta = MF[f.id + '|' + g + '|' + ch]; if (!meta) continue;
-            f.credito += eq / meta; f.pecas_meta += eq; f.dividido = (f.dividido || 0) + eq;
+          const metasK = doSetor.map(f => MF[f.id + '|' + g + '|' + ch]).filter(Boolean), metaMed = metasK.length ? metasK.reduce((a, b) => a + b, 0) / metasK.length : (Number(s.tu) > 0 ? DIA_MIN / Number(s.tu) : null);
+          if (!metaMed) continue;
+          const so = SG[s.op_id + '|' + g], share = so && so.s > 0 ? (Number(s.tu) || 0) / so.s : 1 / ((so && so.n) || 1), eqT = Number(s.qtd) * share;
+          const peso = f => 1 + own[f.id], pt = cand.reduce((a, f) => a + peso(f), 0);
+          for (const f of cand) { const meta = MF[f.id + '|' + g + '|' + ch] || metaMed, eq = eqT * peso(f) / pt;
+            f.credito += eq / meta; f.pecas_meta += eq; f.dividido = (f.dividido || 0) + eq; if (!f.dias.size) f.dias.add(s.dia);
             const z = f.pdia[s.dia] = f.pdia[s.dia] || { prod: 0, cron: 0, cronMeta: 0, prodCron: 0 }; z.prod += eq / meta * DIA_MIN;
             const k = ch + '|' + g, pp = f.porPeca[k] = f.porPeca[k] || { peca: nomeChave(ch), etapa: NOME_GRUPO[g], pecas: 0, meta }; pp.pecas += eq; }
         }
