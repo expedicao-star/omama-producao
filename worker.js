@@ -328,6 +328,7 @@ let ultFechaPonto = 0;
 async function fecharPonto(DB) {
   if (Date.now() - ultFechaPonto < 600000) return; ultFechaPonto = Date.now();
   const b = await pontoBase(DB).catch(() => null); if (!b) return;
+  if (hojeManaus() >= b.inicio) await assidPeloPonto(DB, hojeManaus(), hojeManaus()).catch(() => 0); // atraso de hoje já aparece no dia
   const ontem = dIso(new Date(Date.parse(hojeManaus() + 'T12:00:00Z') - 864e5));
   let de = b.fechado ? dIso(new Date(Date.parse(b.fechado + 'T12:00:00Z') + 864e5)) : b.inicio;
   if (de < b.inicio) de = b.inicio; if (de > ontem) return;
@@ -936,6 +937,7 @@ const app = {
         const r = await DB.prepare("insert into ponto(funcionario_id, data, hora, origem, obs, usuario_nome) values(?,?,?,?,?,?)").bind(f.id, hoje, now, metodo, obsB, usuario.nome || usuario.login).run();
         const st = foto ? [DB.prepare('insert into ponto_foto(ponto_id, foto) values(?,?)').bind(r.meta.last_row_id, foto)] : [];
         if (antecipada) st.push(DB.prepare('update ponto_codigo set usado_em=?, ponto_id=? where id=?').bind(now, r.meta.last_row_id, antecipada.id));
+        await assidPeloPonto(DB, hoje, hoje, f.id).catch(() => 0); // atraso de hoje na hora
         const pausou = [];
         if (TA.aberto && !ABRE.has(tipo)) { // saiu: pausa a etapa que estava rodando
           const motivo = tipo === 'Saída almoço' && !f.ponto_livre ? 'Almoço / intervalo' : 'Fim do expediente';
