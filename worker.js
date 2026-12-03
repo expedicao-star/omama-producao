@@ -2344,7 +2344,7 @@ const app = {
         try { const pd = await pontoDias(DB, de, ate, funcs.map(f => f.id)); pontoDe = pd.base.inicio;
           for (let d = new Date(de + 'T12:00:00Z'), k = 0; d.toISOString().slice(0, 10) <= ate && k < 93; d.setUTCDate(d.getUTCDate() + 1), k++) { const ds = d.toISOString().slice(0, 10); for (const f of funcs) { const tr = Number(pd.dia(f.id, ds).trabalhado) || 0; PM[f.id] = (PM[f.id] || 0) + tr; if (tr > 0) PD[f.id + '|' + ds] = 1; } }
         } catch (e) { console.log('efic ponto', e && e.message); }
-        const pct = (a, b) => b > 0 ? Math.round(a / b * 100) : null;
+        const pct = (a, b) => b > 0 ? Math.min(100, Math.round(a / b * 100)) : null; // teto 100% (Emanuel, 03/12/2026)
         // etapa finalizada sem ninguém no nome (fora a regularização na criação da OP): divide entre quem é do setor e trabalhou no dia (Emanuel, 03/12/2026)
         const semDono = await all(DB, `select oo.op_id, oo.tempo_unit_min tu, t.nome tipo, t.setor_id, op.qtd, i.nome item, date(oo.fim, '-4 hours') dia
           from op_operacao oo join op on op.id=oo.op_id join operacao_tipo t on t.id=oo.operacao_tipo_id join item i on i.id=op.item_id
@@ -2366,7 +2366,7 @@ const app = {
           const x = X[f.id] || {}, d = D[f.id] || {}, dias = f.dias.size;
           const semanas = {}; Object.entries(f.semanas).forEach(([w, v]) => { if (v.dias.size && v.credito > 0) semanas[w] = Math.round(v.credito / v.dias.size * 100); });
           return { id: f.id, nome: f.nome, setor: f.setor, setor_id: f.setor_id, dias, pecas: Math.round(f.pecas_meta * 10) / 10, sem_meta: f.sem_meta,
-            eficiencia: dias && f.credito > 0 ? Math.round(f.credito / dias * 100) : (dias ? 0 : null), metas_cumpridas: Math.round(f.credito * 100) / 100,
+            eficiencia: dias && f.credito > 0 ? Math.min(100, Math.round(f.credito / dias * 100)) : (dias ? 0 : null), metas_cumpridas: Math.round(f.credito * 100) / 100,
             porPeca: Object.values(f.porPeca).map(v => ({ ...v, pecas: Math.round(v.pecas * 10) / 10 })),
             sem_registro: x.sem_registro || 0, rt_feitos: x.rt_feitos || 0, rt_minutos: x.rt_minutos || 0,
             defeitos: d.regs || 0, pecas_defeito: d.pecas || 0, rts_gerados: d.rts || 0, semanas,
