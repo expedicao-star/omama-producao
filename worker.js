@@ -267,6 +267,7 @@ function calcPonto(bat, jor, status, feriado, tol, ehHoje) {
   let saldo = trab - previsto; if (Math.abs(saldo) <= tol) saldo = 0;
   const atraso = util && bat.length ? Math.max(0, Math.round(bat[0] - hm(jor.entrada))) : 0;
   const saiuCedo = util && bat.length >= 2 && !aberto ? Math.max(0, Math.round(fimJ(jor) - bat[bat.length - 1])) : 0;
+  if (status === 'atraso_justificado' && saldo < 0) { saldo = Math.min(0, saldo + atraso + saiuCedo); if (Math.abs(saldo) <= tol) saldo = 0; } // atraso com declaração não desconta
   return { trabalhado: Math.round(trab), previsto, saldo: Math.round(saldo), atraso, saiu_cedo: saiuCedo, aberto, incompleto: aberto && !ehHoje, util, sem_saida_alm: semSaidaAlm };
 }
 async function pontoBase(DB) {
@@ -306,12 +307,13 @@ async function assidPeloPonto(DB, de, ate, fid) {
   if (!pessoas.length || de > ate) return 0;
   const P = await pontoDias(DB, de, ate, pessoas.map(x => x.id)), st = [];
   for (let d = new Date(de + 'T12:00:00Z'); dIso(d) <= ate; d.setUTCDate(d.getUTCDate() + 1)) {
-    const ds = dIso(d); if (ds >= P.hoje) break;
+    const ds = dIso(d); if (ds > P.hoje) break; const ehHj = ds === P.hoje; // hoje: só o atraso da chegada (falta e saída cedo só depois que o dia fecha)
     for (const pe of pessoas) {
       const x = P.dia(pe.id, ds); if (x.fora_periodo) continue;
       if (x.presenca && !x.presenca.auto) continue;
       let status = null, min = null, obs = null;
-      if (x.util && !x.batidas.some(b => !b.anulado)) { status = 'falta_injustificada'; obs = 'Ponto: sem batida no dia'; }
+      if (ehHj) { if (x.util && x.atraso > P.base.tol) { const v = x.batidas.filter(b => !b.anulado); status = 'atraso'; min = x.atraso; obs = 'Ponto: chegou ' + v[0].hora; } }
+      else if (x.util && !x.batidas.some(b => !b.anulado)) { status = 'falta_injustificada'; obs = 'Ponto: sem batida no dia'; }
       else if (x.util && x.atraso + x.saiu_cedo > P.base.tol) { status = 'atraso'; min = x.atraso + x.saiu_cedo;
         const v = x.batidas.filter(b => !b.anulado); obs = 'Ponto: ' + [x.atraso ? 'chegou ' + v[0].hora : '', x.saiu_cedo ? 'saiu ' + v[v.length - 1].hora : ''].filter(Boolean).join(', '); }
       if (status) st.push(DB.prepare(`insert into presenca(data, funcionario_id, falta, status, minutos, obs, auto) values(?,?,?,?,?,?,1)
