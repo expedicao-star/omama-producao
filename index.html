@@ -325,21 +325,22 @@ async function tCusto(){
 // ===== Apontamentos estranhos: pra conferir com o apontador o que houve (só olhar, não corrige)
 async function tApont(){
   S.apDe=S.apDe||(()=>{ const d=new Date(hojeISO()+'T12:00'); d.setDate(d.getDate()-6); return d.toISOString().slice(0,10); })(); S.apAte=S.apAte||hojeISO();
-  app.innerHTML=`<p class="mut" style="margin:0 2px 10px">Etapas que parecem apontadas errado: finalizou sem ter iniciado, menos de 1 minuto, ou muito longe do tempo padrão. Use pra conversar com o apontador. Clique na OP pra ver o histórico.</p>
+  app.innerHTML=`<p class="mut" style="margin:0 2px 10px">Etapas que parecem apontadas errado: ninguém no nome, finalizou sem ter iniciado, menos de 1 minuto, ou muito longe do tempo padrão. <b>Na coluna Quem dá pra corrigir quem fez</b> (vale pra eficiência). Clique na OP pra ver o histórico.</p>
     <div class="row"><input type="date" id="apd" value="${S.apDe}"> até <input type="date" id="apa" value="${S.apAte}"></div><div id="apl" class="vazio" style="margin-top:10px">Carregando…</div>`;
   const ir=()=>{ S.apDe=$('#apd').value; S.apAte=$('#apa').value; tApont(); }; $('#apd').onchange=ir; $('#apa').onchange=ir;
   const l=await api(`/api/apontamentos-estranhos?de=${S.apDe}&ate=${S.apAte}`);
-  const prob=x=>x.sem_registro==1?'finalizou sem iniciar':x.minutos<1?'menos de 1 min':x.minutos>3*x.padrao?'mais de 3× o padrão':'menos de 30% do padrão';
+  const prob=x=>x.sem_registro==2?'ninguém no nome':x.sem_registro==1?'finalizou sem iniciar':x.minutos<1?'menos de 1 min':x.minutos>3*x.padrao?'mais de 3× o padrão':'menos de 30% do padrão';
   const pp={}; l.forEach(x=>{ const k=x.funcionario||'—'; pp[k]=pp[k]||{}; const p=prob(x); pp[k][p]=(pp[k][p]||0)+1; pp[k].n=(pp[k].n||0)+1; });
-  const P=['finalizou sem iniciar','menos de 1 min','menos de 30% do padrão','mais de 3× o padrão'];
+  const P=['ninguém no nome','finalizou sem iniciar','menos de 1 min','menos de 30% do padrão','mais de 3× o padrão'];
   $('#apl').className='';
   $('#apl').innerHTML=l.length?`<h2>Por pessoa</h2><div class="card" style="overflow-x:auto"><table><tr><th>Pessoa</th>${P.map(p=>`<th class="n">${p}</th>`).join('')}<th class="n">Total</th></tr>
       ${Object.entries(pp).sort((a,b)=>b[1].n-a[1].n).map(([k,v])=>`<tr><td><b>${esc(k)}</b></td>${P.map(p=>`<td class="n">${v[p]||''}</td>`).join('')}<td class="n"><b>${v.n}</b></td></tr>`).join('')}</table></div>
     <h2>Uma por uma (${l.length})</h2><div class="card" style="overflow-x:auto"><table><tr><th>Finalizou</th><th>Quem</th><th>Etapa</th><th>OP</th><th class="n">Tempo</th><th class="n">Padrão</th><th>O que parece errado</th></tr>
-      ${l.map(x=>`<tr><td>${brHora(x.fim)}</td><td><b>${esc(x.funcionario||'—')}</b></td><td>${esc(x.operacao)}</td><td><span class="link" data-op="${x.codigo}">${nomeOp(x.codigo)}</span> <span class="mut">${esc(x.item)}${x.qtd>1?' · '+x.qtd+' un':''}</span></td>
+      ${l.map(x=>`<tr><td>${brHora(x.fim)}</td><td><select data-quem="${x.id}" style="font-weight:700;max-width:150px"><option value="">${x.funcionario_id?'':'— quem fez?'}</option>${B.funcionarios.filter(f=>!f.ponto_livre&&(f.ativo!==0)).map(f=>`<option value="${f.id}" ${f.id===x.funcionario_id?'selected':''}>${esc(f.nome)}</option>`).join('')}</select></td><td>${esc(x.operacao)}</td><td><span class="link" data-op="${x.codigo}">${nomeOp(x.codigo)}</span> <span class="mut">${esc(x.item)}${x.qtd>1?' · '+x.qtd+' un':''}</span></td>
         <td class="n">${dur(x.minutos||0)}</td><td class="n">${x.padrao?dur(x.padrao):'—'}</td><td class="${x.sem_registro==1||x.minutos<1?'bad':'midc'}">${prob(x)}</td></tr>`).join('')}</table></div>`
     :'<div class="card vazio">Nada estranho nesse período.</div>';
   $('#apl').querySelectorAll('[data-op]').forEach(x=>x.onclick=()=>abrirOp(+x.dataset.op));
+  $('#apl').querySelectorAll('[data-quem]').forEach(s=>s.onchange=tenta(async()=>{ if(!s.value) return; await api('/api/operacoes/'+s.dataset.quem+'/quem',{funcionario_id:+s.value}); toast('✓ '+s.selectedOptions[0].text+' ficou como quem fez'); }));
 }
 // ===== OPs: kanban pela etapa em que a OP está de verdade (mesma conta do Mapa) ou lista com busca
 async function tOps(){
