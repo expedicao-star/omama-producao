@@ -1379,10 +1379,11 @@ const app = {
       // ---------- apontamentos que parecem errados (pra conferir com o apontador): finalizou sem iniciar, < 1 min, ou muito longe do padrão
       if (p === '/api/apontamentos-estranhos') {
         const de = (q('de') || hojeManaus()) + ' 04:00:00', ate = new Date(Date.parse((q('ate') || hojeManaus()) + 'T04:00:00Z') + 864e5).toISOString().slice(0, 19).replace('T', ' ');
-        return json(req, await all(DB, `select oo.id, oo.minutos, oo.sem_registro, oo.tempo_unit_min*o.qtd padrao, oo.inicio, oo.fim, o.codigo, o.qtd, i.nome item, t.nome operacao, f.nome funcionario
+        return json(req, await all(DB, `select oo.id, oo.minutos, oo.sem_registro, oo.tempo_unit_min*o.qtd padrao, oo.inicio, oo.fim, o.codigo, o.qtd, i.nome item, t.nome operacao, f.nome funcionario, oo.funcionario_id
           from op_operacao oo join op o on o.id=oo.op_id join item i on i.id=o.item_id join operacao_tipo t on t.id=oo.operacao_tipo_id left join funcionario f on f.id=oo.funcionario_id
-          where oo.status='finalizado' and t.espera=0 and coalesce(t.so_clique,0)=0 and coalesce(oo.sem_registro,0)<>2 and oo.fim >= ? and oo.fim < ?
-            and (oo.sem_registro=1 or oo.minutos<1 or (oo.tempo_unit_min*o.qtd>0 and (oo.minutos>3*oo.tempo_unit_min*o.qtd or oo.minutos<0.3*oo.tempo_unit_min*o.qtd)))
+          where oo.status='finalizado' and t.espera=0 and coalesce(t.so_clique,0)=0 and oo.fim >= ? and oo.fim < ?
+            and (coalesce(oo.sem_registro,0)<>2 or (oo.funcionario_id is null and oo.fim > datetime((select min(e.data) from op_evento e where e.op_id=o.id), '+30 minutes'))) -- sem ninguém no nome (fora a regularização na criação da OP)
+            and (oo.sem_registro in (1,2) or oo.minutos<1 or (oo.tempo_unit_min*o.qtd>0 and (oo.minutos>3*oo.tempo_unit_min*o.qtd or oo.minutos<0.3*oo.tempo_unit_min*o.qtd)))
           order by oo.fim desc limit 500`, de, ate));
       }
       // ---------- revisão de apontamento (Painel): corrigir o tempo ou marcar que está certo
@@ -1394,6 +1395,17 @@ const app = {
         if (!(min > 0) || min > 6000) return json(req, { erro: 'Coloque o tempo em minutos' }, 400);
         await DB.batch([DB.prepare('update op_operacao set minutos=?, sem_registro=0, revisado=1 where id=?').bind(min, oo.id),
           evento(DB, oo.op_id, `${usuario.nome} corrigiu o tempo de ${oo.nome}: ${Math.round(oo.minutos)} → ${Math.round(min)} min`)]);
+        return json(req, { ok: true });
+      }
+      // ---------- quem fez a etapa (corrigir depois, pela tela Apontamentos estranhos): vale pra eficiência
+      if ((m = p.match(/^\/api\/operacoes\/(\d+)\/quem$/)) && req.method === 'POST') {
+        const oo = await one(DB, 'select oo.*, t.nome from op_operacao oo join operacao_tipo t on t.id=oo.operacao_tipo_id where oo.id=?', Number(m[1]));
+        if (!oo || oo.status !== 'finalizado') return json(req, { erro: 'Só dá pra trocar quem fez de etapa finalizada' }, 400);
+        const f = await one(DB, 'select id, nome from funcionario where id=?', Number(body.funcionario_id));
+        if (!f) return json(req, { erro: 'Escolha a pessoa' }, 400);
+        const ant = oo.funcionario_id ? await one(DB, 'select nome from funcionario where id=?', oo.funcionario_id) : null;
+        await DB.batch([DB.prepare('update op_operacao set funcionario_id=? where id=?').bind(f.id, oo.id),
+          evento(DB, oo.op_id, `${usuario.nome} corrigiu quem fez ${oo.nome}: ${ant ? ant.nome : 'ninguém'} → ${f.nome}`)]);
         return json(req, { ok: true });
       }
       // ---------- operações (iniciar / pausar / finalizar)
