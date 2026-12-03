@@ -199,7 +199,13 @@ const PONTO_DDL = ["create table if not exists ponto (id integer primary key, fu
   "alter table funcionario add column noturno int not null default 0",
   "update funcionario set noturno=1, ponto_livre=1 where setor_id=(select id from setor where nome='Foguista') and not exists (select 1 from migracao where nome='noturno_foguistas')",
   "update ponto set data=date(data, '-1 day') where funcionario_id in (select id from funcionario where noturno=1) and cast(strftime('%H', datetime(hora, '-4 hours')) as int) < 12 and data=date(datetime(hora, '-4 hours')) and not exists (select 1 from migracao where nome='noturno_foguistas')",
-  "insert or ignore into migracao values('noturno_foguistas')"];
+  "insert or ignore into migracao values('noturno_foguistas')",
+  // 03/12: escala 12×36 dos foguistas, 18:00 às 06:00, revezando (José começa 01/12, Raimundo Pinto 02/12). Deixam de ser ponto livre.
+  "create table if not exists ponto_escala (funcionario_id int primary key, ref text not null, entrada text not null, saida text not null)",
+  "insert or ignore into ponto_escala select 21, '2026-12-01', '18:00', '06:00' where not exists (select 1 from migracao where nome='escala_foguistas')",
+  "insert or ignore into ponto_escala select 22, '2026-12-02', '18:00', '06:00' where not exists (select 1 from migracao where nome='escala_foguistas')",
+  "update funcionario set ponto_livre=0 where id in (21, 22) and not exists (select 1 from migracao where nome='escala_foguistas')",
+  "insert or ignore into migracao values('escala_foguistas')"];
 // reconhecimento facial: descritor de 128 números (face-api no tablet); o servidor confere a distância com os rostos cadastrados
 const USA_PONTO = "(f.pin_hash is not null or exists (select 1 from ponto_rosto r where r.funcionario_id=f.id))";
 const LIMIAR_ROSTO = 0.5;
@@ -214,6 +220,7 @@ const rotuloBatida = (i, livre) => livre ? (i % 2 ? 'Saída' : 'Entrada') : ROTU
 const ALM_SAIDA_ATE = 25, ALM_VOLTA_DE = 50; // minutos depois da hora do almoço: saída até 11:25; volta a partir de 11:50
 const ABRE = new Set(['Entrada', 'Volta almoço', 'Entrada extra']);
 function tiposDia(mins, j, livre) {
+  if (j && j.entrada && j.saida && !j.saida_almoco && !livre) { const t = mins.map((_, i) => i < 2 ? (i ? 'Saída' : 'Entrada') : (i % 2 ? 'Saída extra' : 'Entrada extra')); return { tipos: t, aberto: mins.length % 2 === 1 }; } // jornada sem almoço (escala)
   if (livre || !j || !j.entrada || !j.saida_almoco || !j.saida) { const t = mins.map((_, i) => rotuloBatida(i, livre)); return { tipos: t, aberto: mins.length % 2 === 1 }; }
   const sa = hm(j.saida_almoco), sai = hm(j.saida), tipos = []; let est = 'fora';
   for (const m of mins) {
@@ -241,7 +248,8 @@ const minManaus = hora => { const x = new Date(Date.parse(hora.replace(' ', 'T')
 const hhmm = min => { const m = Math.round(min); return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); };
 const dataManaus = hora => dIso(new Date(Date.parse(hora.replace(' ', 'T') + 'Z') - 4 * 3600e3));
 const dowDe = d => new Date(d + 'T12:00:00Z').getUTCDay();
-const jornadaMin = j => j && j.entrada && j.saida ? hm(j.saida) - hm(j.entrada) - (j.saida_almoco && j.volta_almoco ? hm(j.volta_almoco) - hm(j.saida_almoco) : 0) : 0;
+const fimJ = j => hm(j.saida) + (hm(j.saida) <= hm(j.entrada) ? 1440 : 0); // saída passa da meia-noite (turno da noite)
+const jornadaMin = j => j && j.entrada && j.saida ? fimJ(j) - hm(j.entrada) - (j.saida_almoco && j.volta_almoco ? hm(j.volta_almoco) - hm(j.saida_almoco) : 0) : 0;
 const ABONA = ['atestado', 'folga', 'falta_justificada'];
 // conta de um dia: bat = minutos do dia (Manaus) das batidas válidas, em ordem
 function calcPonto(bat, jor, status, feriado, tol, ehHoje) {
@@ -258,15 +266,19 @@ function calcPonto(bat, jor, status, feriado, tol, ehHoje) {
   const previsto = util && !ABONA.includes(status) ? jornadaMin(jor) : 0;
   let saldo = trab - previsto; if (Math.abs(saldo) <= tol) saldo = 0;
   const atraso = util && bat.length ? Math.max(0, Math.round(bat[0] - hm(jor.entrada))) : 0;
-  const saiuCedo = util && bat.length >= 2 && !aberto ? Math.max(0, Math.round(hm(jor.saida) - bat[bat.length - 1])) : 0;
+  const saiuCedo = util && bat.length >= 2 && !aberto ? Math.max(0, Math.round(fimJ(jor) - bat[bat.length - 1])) : 0;
   return { trabalhado: Math.round(trab), previsto, saldo: Math.round(saldo), atraso, saiu_cedo: saiuCedo, aberto, incompleto: aberto && !ehHoje, util, sem_saida_alm: semSaidaAlm };
 }
 async function pontoBase(DB) {
-  const [J, P, F, L, BH, JF] = await Promise.all([all(DB, 'select * from ponto_jornada'), all(DB, 'select k, v from ponto_param'), all(DB, 'select data from feriado').catch(() => []), all(DB, 'select id from funcionario where ponto_livre=1').catch(() => []), all(DB, 'select id from funcionario where banco_horas=1').catch(() => []), all(DB, 'select * from ponto_jornada_func').catch(() => [])]);
+  const [J, P, F, L, BH, JF, ES] = await Promise.all([all(DB, 'select * from ponto_jornada'), all(DB, 'select k, v from ponto_param'), all(DB, 'select data from feriado').catch(() => []), all(DB, 'select id from funcionario where ponto_livre=1').catch(() => []), all(DB, 'select id from funcionario where banco_horas=1').catch(() => []), all(DB, 'select * from ponto_jornada_func').catch(() => []), all(DB, 'select * from ponto_escala').catch(() => [])]);
   const prm = Object.fromEntries(P.map(x => [x.k, x.v]));
   const jf = {}; for (const j of JF) (jf[j.funcionario_id] = jf[j.funcionario_id] || {})[j.dia] = j;
   const jor = Object.fromEntries(J.map(j => [j.dia, j]));
-  return { jf, jorDe: (fid, dow) => jf[fid] ? jf[fid][dow] || null : jor[dow], jor, tol: Number(prm.tolerancia ?? 10), trava: prm.trava === '1', inicio: prm.inicio || hojeManaus(), fechado: prm.fechado_ate || null, fecha: Math.max(0, Math.min(28, Number(prm.fecha_dia ?? 26) || 0)), fer: new Set(F.map(f => f.data)), livre: new Set(L.map(x => x.id)), banco: new Set(BH.map(x => x.id)) };
+  const esc = Object.fromEntries(ES.map(e => [e.funcionario_id, e]));
+  // escala (12×36): trabalha em dias alternados a partir de ref; sem almoço; o dia é o do início do turno
+  const jorDe = (fid, dow, data) => { const e = esc[fid]; if (e) { if (!data) return null; const dd = Math.round((Date.parse(data + 'T12:00:00Z') - Date.parse(e.ref + 'T12:00:00Z')) / 864e5); return ((dd % 2) + 2) % 2 === 0 ? { dia: dow, entrada: e.entrada, saida: e.saida, saida_almoco: null, volta_almoco: null, escala: true } : null; }
+    return jf[fid] ? jf[fid][dow] || null : jor[dow]; };
+  return { jf, esc, jorDe, jor, tol: Number(prm.tolerancia ?? 10), trava: prm.trava === '1', inicio: prm.inicio || hojeManaus(), fechado: prm.fechado_ate || null, fecha: Math.max(0, Math.min(28, Number(prm.fecha_dia ?? 26) || 0)), fer: new Set(F.map(f => f.data)), livre: new Set(L.map(x => x.id)), banco: new Set(BH.map(x => x.id)) };
 }
 // monta os dias (de..ate) de cada pessoa com batidas, presença e conta
 async function pontoDias(DB, de, ate, fids) {
@@ -281,11 +293,11 @@ async function pontoDias(DB, de, ate, fids) {
     const bs = porP.get(fid + '|' + d) || [], val = bs.filter(x => !x.anulado), pr = prP.get(fid + '|' + d) || null;
     const antes = d < b.inicio || d > lim;
     const c = antes ? { trabalhado: 0, previsto: 0, saldo: 0, atraso: 0, saiu_cedo: 0, aberto: false, incompleto: false, util: false }
-      : calcPonto(val.map(x => minTurno(x.hora, x.data)), b.livre.has(fid) ? null : b.jorDe(fid, dowDe(d)), pr && pr.status, b.fer.has(d), b.tol, d === hoje);
+      : calcPonto(val.map(x => minTurno(x.hora, x.data)), b.livre.has(fid) ? null : b.jorDe(fid, dowDe(d), d), pr && pr.status, b.fer.has(d) && !b.esc[fid], b.tol, d === hoje);
     if (b.livre.has(fid)) c.saldo = 0; // livre: só conta as horas, não tem banco
-    const TT = tiposDia(val.map(x => minTurno(x.hora, x.data)), b.livre.has(fid) ? null : b.jorDe(fid, dowDe(d)), b.livre.has(fid));
+    const TT = tiposDia(val.map(x => minTurno(x.hora, x.data)), b.livre.has(fid) ? null : b.jorDe(fid, dowDe(d), d), b.livre.has(fid));
     let i = 0; const batidas = bs.map(x => ({ id: x.id, hora: hhmm(minManaus(x.hora)), tipo: x.anulado ? 'anulada' : TT.tipos[i++], origem: x.origem, obs: x.obs, anulado: x.anulado, anulado_obs: x.anulado_obs, foto: !!x.foto, por: x.usuario_nome }));
-    return { data: d, dow: dowDe(d), livre: b.livre.has(fid), feriado: b.fer.has(d), fora_periodo: antes, hoje: d === hoje, batidas, presenca: pr, ...c };
+    return { data: d, dow: dowDe(d), livre: b.livre.has(fid), escala: !!b.esc[fid], feriado: b.fer.has(d), fora_periodo: antes, hoje: d === hoje, batidas, presenca: pr, ...c };
   } };
 }
 // assiduidade sozinha: dia útil sem batida = falta; chegou tarde / saiu cedo além da tolerância = atraso. Lançamento manual sempre ganha.
@@ -325,7 +337,7 @@ async function fecharPonto(DB) {
 async function pontoDentro(DB) { // devolve [{funcionario_id, n}] com n ímpar = dentro (pelos tipos da batida, não pela quantidade)
   const hoje = hojeManaus(), [rs, b] = await Promise.all([all(DB, "select funcionario_id, hora from ponto where data=? and anulado=0 order by hora", hoje), pontoBase(DB)]);
   const por = {}; for (const r of rs) (por[r.funcionario_id] = por[r.funcionario_id] || []).push(minManaus(r.hora));
-  return Object.entries(por).map(([id, ms]) => ({ funcionario_id: Number(id), n: tiposDia(ms, b.livre.has(Number(id)) ? null : b.jorDe(Number(id), dowDe(hoje)), b.livre.has(Number(id))).aberto ? 1 : 0 }));
+  return Object.entries(por).map(([id, ms]) => ({ funcionario_id: Number(id), n: tiposDia(ms, b.livre.has(Number(id)) ? null : b.jorDe(Number(id), dowDe(hoje), hoje), b.livre.has(Number(id))).aberto ? 1 : 0 }));
 }
 // clientes e dados fiscais (v21): criados sozinhos na primeira chamada; alter ignora se já existe
 let basePronta = false;
@@ -869,7 +881,7 @@ const app = {
           all(DB, 'select funcionario_id, data, hora from ponto where data>=? and anulado=0 order by hora', dIso(new Date(Date.parse(hojeManaus() + 'T12:00:00Z') - 864e5))), pontoBase(DB)]);
         const hoje0 = hojeManaus(), ontem0 = dIso(new Date(Date.parse(hoje0 + 'T12:00:00Z') - 864e5)), relog = minManaus(agora());
         return json(req, { hoje: hoje0, trava: b.trava, pessoas: fs.map(f => { const dt = f.noturno && relog < NOITE_ATE ? ontem0 : hoje0, bx = bs.filter(x => x.funcionario_id === f.id && x.data === dt), h = bx.map(x => hhmm(minManaus(x.hora)));
-          const jj = f.livre ? null : b.jorDe(f.id, dowDe(dt)), ms = bx.map(x => minTurno(x.hora, dt)), nw = minTurno(agora(), dt), T = tiposDia(ms, jj, f.livre), T2 = tiposDia([...ms, Math.max(nw, ms[ms.length - 1] || 0)], jj, f.livre);
+          const jj = f.livre ? null : b.jorDe(f.id, dowDe(dt), dt), ms = bx.map(x => minTurno(x.hora, dt)), nw = minTurno(agora(), dt), T = tiposDia(ms, jj, f.livre), T2 = tiposDia([...ms, Math.max(nw, ms[ms.length - 1] || 0)], jj, f.livre);
           return { ...f, tem_pin: !!f.tem_pin, tem_rosto: f.rostos > 0, batidas: h, tipos: T.tipos, dentro: T.aberto, proxima: T2.tipos[T2.tipos.length - 1] }; }) });
       }
       if (p === '/api/ponto/fora') { // quem não pode iniciar etapa (trava ligada): usa o ponto e não está dentro
@@ -897,7 +909,7 @@ const app = {
         const hoje = f.noturno && minManaus(agora()) < NOITE_ATE ? dIso(new Date(Date.parse(hojeManaus() + 'T12:00:00Z') - 864e5)) : hojeManaus(); // turno da noite: de madrugada ainda é o turno de ontem
         const ant = await all(DB, 'select hora from ponto where funcionario_id=? and data=? and anulado=0 order by hora', f.id, hoje);
         if (ant.length && minDesde(ant[ant.length - 1].hora) < 2) return json(req, { erro: 'Você acabou de bater o ponto (' + hhmm(minManaus(ant[ant.length - 1].hora)) + ')' }, 400);
-        const now = agora(), bB = await pontoBase(DB), jB = f.ponto_livre ? null : bB.jorDe(f.id, dowDe(hoje)), antMin = ant.map(x => minTurno(x.hora, hoje)), nowMin = minTurno(now, hoje);
+        const now = agora(), bB = await pontoBase(DB), jB = f.ponto_livre ? null : bB.jorDe(f.id, dowDe(hoje), hoje), antMin = ant.map(x => minTurno(x.hora, hoje)), nowMin = minTurno(now, hoje);
         const TA = tiposDia(antMin, jB, f.ponto_livre), TB = tiposDia([...antMin, nowMin], jB, f.ponto_livre), tipo = TB.tipos[TB.tipos.length - 1];
         // janela do almoço: saída só até almoço+25; volta só a partir de almoço+50 (no meio não deixa bater)
         if (jB && jB.saida_almoco && jB.saida && !bB.fer.has(hoje)) { const sa = hm(jB.saida_almoco), ate = sa + ALM_SAIDA_ATE, vol = sa + ALM_VOLTA_DE;
@@ -905,9 +917,9 @@ const app = {
           if (tipo === 'Volta almoço' && TA.tipos[TA.tipos.length - 1] === 'Saída almoço' && nowMin < vol) return json(req, { erro: `Volta do almoço só a partir das ${hhmm(vol)}.`, bloqueado: true, tipo, a_partir: hhmm(vol), msg: `A volta do almoço só pode ser batida a partir das ${hhmm(vol)}.` }, 400); }
         // horário: saída do almoço só a partir da hora do almoço; saída só a partir da hora de saída. Antes disso, só com código de saída antecipada (uso único, gerado pelo administrador)
         let antecipada = null;
-        { const b0 = await pontoBase(DB), j0 = b0.jorDe(f.id, dowDe(hoje)), agoraMin = minManaus(now);
+        { const b0 = await pontoBase(DB), j0 = b0.jorDe(f.id, dowDe(hoje), hoje), agoraMin = minManaus(now);
           const lim = f.ponto_livre || !j0 || !j0.entrada || b0.fer.has(hoje) ? null : tipo === 'Saída almoço' ? (j0.saida_almoco || j0.saida) : tipo === 'Saída' ? j0.saida : null;
-          if (lim && agoraMin < hm(lim)) {
+          if (lim && (j0.escala ? nowMin < fimJ(j0) : agoraMin < hm(lim))) {
             const cod = String(body.codigo || '').trim();
             const tem = await one(DB, 'select count(*) n from ponto_codigo where funcionario_id=? and data=? and usado_em is null', f.id, hoje);
             if (!tem.n) return json(req, { erro: `${tipo} só a partir das ${lim}. Não dá pra bater antes sem o administrador liberar a saída antecipada.`, bloqueado: true, tipo, a_partir: lim }, 400);
@@ -933,7 +945,7 @@ const app = {
               evento(DB, o.op_id, `${f.nome} bateu ${tipo.toLowerCase()} no ponto: ${o.nome} pausada (${motivo})`)); }
         }
         if (st.length) await DB.batch(st);
-        const b = await pontoBase(DB), j = b.jorDe(f.id, dowDe(hoje)), m = minManaus(now);
+        const b = await pontoBase(DB), j = b.jorDe(f.id, dowDe(hoje), hoje), m = minManaus(now);
         const atraso = ant.length === 0 && !f.ponto_livre && j && j.entrada && !b.fer.has(hoje) ? Math.max(0, Math.round(m - hm(j.entrada))) : 0;
         return json(req, { ok: true, funcionario_id: f.id, nome: f.nome, tipo, hora: hhmm(m), atraso: atraso > b.tol ? atraso : 0, pausou, sem_foto: !foto, antecipada: !!antecipada });
       }
@@ -988,10 +1000,10 @@ const app = {
             dias.push(x);
             if (!conta) continue;
             tot.trabalhado += x.trabalhado; tot.previsto += x.previsto; tot.saldo += x.saldo;
-            if (x.saldo > 0) { tot.extra += x.saldo; if (x.dow === 0 || x.feriado) tot.extra100 += x.saldo; else tot.extra50 += x.saldo; } else tot.falta -= x.saldo; // extra paga: domingo/feriado 100%, resto 50%
+            if (x.saldo > 0) { tot.extra += x.saldo; if (!x.escala && (x.dow === 0 || x.feriado)) tot.extra100 += x.saldo; else tot.extra50 += x.saldo; } else tot.falta -= x.saldo; // extra paga: domingo/feriado 100%, resto 50%
             if (x.atraso > b0.tol) tot.atrasos++; if (x.util && !x.batidas.some(y => !y.anulado) && !(x.presenca && ABONA.includes(x.presenca.status))) tot.faltas++;
           }
-          const bh = b0.banco.has(f.id); return { ...f, dias, tot, banco_horas: bh, banco: bh ? banco : null, jornada: b0.jf[f.id] ? [0, 1, 2, 3, 4, 5, 6].map(d => b0.jf[f.id][d] || { dia: d }) : null };
+          const bh = b0.banco.has(f.id); return { ...f, dias, tot, banco_horas: bh, banco: bh ? banco : null, jornada: b0.jf[f.id] ? [0, 1, 2, 3, 4, 5, 6].map(d => b0.jf[f.id][d] || { dia: d }) : null, escala: b0.esc[f.id] ? `Escala 12×36, ${b0.esc[f.id].entrada} às ${b0.esc[f.id].saida}` : null };
         });
         return json(req, { mes, de, ate: fim, inicio: b0.inicio, tolerancia: b0.tol, pessoas });
       }
@@ -1031,7 +1043,7 @@ const app = {
           where p.data between ? and ?${fid ? ' and p.funcionario_id=' + fid : ''} order by p.data desc, f.nome, p.hora`, mes + '-01', mes + '-31');
         const out = [], bF = await pontoBase(DB), grp = {};
         for (const r of [...rs].sort((a, b) => a.hora < b.hora ? -1 : 1)) { if (r.anulado) { r.tipo = 'anulada'; continue; } (grp[r.funcionario_id + '|' + r.data] = grp[r.funcionario_id + '|' + r.data] || []).push(r); }
-        for (const g of Object.values(grp)) { const r0 = g[0], T = tiposDia(g.map(x => minTurno(x.hora, x.data)), r0.livre ? null : bF.jorDe(r0.funcionario_id, dowDe(r0.data)), r0.livre); g.forEach((x, i) => x.tipo = T.tipos[i]); }
+        for (const g of Object.values(grp)) { const r0 = g[0], T = tiposDia(g.map(x => minTurno(x.hora, x.data)), r0.livre ? null : bF.jorDe(r0.funcionario_id, dowDe(r0.data), r0.data), r0.livre); g.forEach((x, i) => x.tipo = T.tipos[i]); }
         for (const r of rs) out.push({ id: r.id, funcionario_id: r.funcionario_id, nome: r.nome, data: r.data, hora: hhmm(minManaus(r.hora)), tipo: r.tipo, origem: r.origem, obs: r.obs, anulado: r.anulado, anulado_obs: r.anulado_obs, por: r.usuario_nome, foto: !!r.tem_foto });
         return json(req, out);
       }
