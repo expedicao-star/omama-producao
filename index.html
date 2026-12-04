@@ -1850,14 +1850,13 @@ async function tEfic(){
     .filter(f=>f.ops||f.dias||f.rt_feitos).sort((a,b)=>(b.ef??-1)-(a.ef??-1));
   const max=130;
   $('#ef').className='';
-  $('#ef').innerHTML=`<div class="card" style="overflow-x:auto"><table><tr><th>#</th><th>Funcionário</th><th style="min-width:200px">Eficiência (tempo)</th><th class="n">Medidas</th><th class="n">Peças/dia</th><th class="n">Dias</th><th class="n">Sem registro</th><th class="n">Defeitos</th><th class="n">RT feitos</th></tr>
+  $('#ef').innerHTML=`<div class="card" style="overflow-x:auto"><table><tr><th>#</th><th>Funcionário</th><th style="min-width:200px">Eficiência (tempo)</th><th class="n">Medidas</th><th class="n">Peças/dia</th><th class="n">Dias</th><th class="n">Defeitos</th><th class="n">RT feitos</th></tr>
     ${l.map((f,i)=>`<tr><td class="mut">${f.ef===null?'':i+1}</td><td><b>${esc(f.nome)}</b><br><span class="mut">${esc(f.setor||'')}</span></td>
       <td><div class="row" style="gap:8px;flex-wrap:nowrap"><div style="flex:1;height:12px;background:var(--line);border-radius:6px;overflow:hidden;min-width:100px"><i style="display:block;height:100%;width:${f.ef===null?0:Math.min(100,f.ef/max*100)}%;background:${bg(f.ef)}"></i></div><b class="${cor(f.ef)}" style="min-width:46px;text-align:right">${f.ef===null?'–':f.ef+'%'}</b></div></td>
       <td class="n ${f.ops&&f.med/f.ops<0.5?'midc':''}">${f.ops?f.med+' <span class="mut">de '+f.ops+'</span>':'–'}</td>
       <td class="n">${f.pdia===null?'–':fmt(f.pdia,1)}</td><td class="n">${f.dias||'–'}</td>
-      <td class="n ${f.sem_registro?'bad':'mut'}">${f.sem_registro||'–'}</td>
       <td class="n ${f.pecas_defeito?'bad':'mut'}">${f.pecas_defeito?fmt(f.pecas_defeito)+' pç'+(f.rts_gerados?` <span class="mut">(${f.rts_gerados} RT)</span>`:''):'–'}</td>
-      <td class="n">${f.rt_feitos?f.rt_feitos+' <span class="mut">· '+dur(f.rt_minutos)+'</span>':'<span class="mut">–</span>'}</td></tr>`).join('')||'<tr><td colspan=9 class="vazio">Nenhum funcionário.</td></tr>'}</table>
+      <td class="n">${f.rt_feitos?f.rt_feitos+' <span class="mut">· '+dur(f.rt_minutos)+'</span>':'<span class="mut">–</span>'}</td></tr>`).join('')||'<tr><td colspan=8 class="vazio">Nenhum funcionário.</td></tr>'}</table>
     <p class="mut" style="padding:0 12px">Medidas em amarelo = menos da metade das etapas da pessoa teve tempo medido: o número dela ainda é pouco confiável.</p></div>
     <h2>Evolução semana a semana (últimas 8 semanas)</h2><div class="card" style="overflow-x:auto"><table><tr><th>Funcionário</th>${segs.map(s=>`<th class="n">${brData(s).slice(0,5)}</th>`).join('')}</tr>
     ${l.map(f=>`<tr><td><b>${esc(f.nome)}</b></td>${segs.map((s,k)=>{ const v=ef((sem[k].porPessoa||[]).find(p=>p.funcionario===f.nome)); return `<td class="n"><span style="display:inline-block;min-width:44px;padding:3px 6px;border-radius:6px;font-weight:700;${v==null?'color:var(--mut)':`background:${bg(v)}22;color:${bg(v)}`}">${v==null?'–':v+'%'}</span></td>`; }).join('')}</tr>`).join('')||`<tr><td colspan="${segs.length+1}" class="vazio">Ainda não tem etapa finalizada nessas semanas.</td></tr>`}</table>
