@@ -987,6 +987,22 @@ const app = {
         const P = await pontoDias(DB, d, d, null);
         return json(req, { data: d, tolerancia: P.base.tol, jornada: P.base.jor[dowDe(d)], pessoas: fs.map(f => ({ id: f.id, nome: f.nome, setor: f.setor, tem_pin: !!f.tem_pin || f.rostos > 0, ...P.dia(f.id, d) })) });
       }
+      if (p === '/api/ponto/semana') { // horas que o pessoal da produção ficou na fábrica na semana (relatório da semana)
+        const hj = hojeManaus(), de = q('de') || hj, ate = (q('ate') || hj) < hj ? q('ate') : hj;
+        const fs = await all(DB, `select f.id, f.nome, s.nome setor, s.id setor_id, (${USA_PONTO}) ponto from funcionario f join setor s on s.id=f.setor_id where f.ativo=1 and coalesce(s.producao,1)=1 order by s.id, f.nome`);
+        if (!fs.length || de > ate) return json(req, { de, ate, pessoas: [] });
+        const P = await pontoDias(DB, de, ate, fs.map(f => f.id));
+        const pessoas = fs.map(f => { const t = { id: f.id, nome: f.nome, setor: f.setor, setor_id: f.setor_id, ponto: !!f.ponto, trabalhado: 0, previsto: 0, extra: 0, saldo: 0, esqueceu: 0, dias: 0 };
+          for (let d = new Date(de + 'T12:00:00Z'); dIso(d) <= ate; d.setUTCDate(d.getUTCDate() + 1)) {
+            const x = P.dia(f.id, dIso(d)); if (x.fora_periodo) continue;
+            const fora = x.presenca && /^(falta|atestado|folga)/.test(x.presenca.status || '');
+            if (t.ponto) { t.trabalhado += x.trabalhado || 0; if ((x.batidas || []).some(b => !b.anulado)) t.dias++;
+              if (!x.hoje) { t.previsto += x.previsto || 0; t.saldo += x.saldo || 0; if (x.saldo > 0) t.extra += x.saldo; if (x.incompleto) t.esqueceu++; } }
+            else if (x.util && !fora && !x.hoje) { t.trabalhado += x.previsto || 0; t.dias++; }
+          }
+          return t; });
+        return json(req, { de, ate, pessoas });
+      }
       if (p === '/api/ponto/espelho') {
         const mes = /^\d{4}-\d{2}$/.test(q('mes') || '') ? q('mes') : hojeManaus().slice(0, 7);
         const b0 = await pontoBase(DB), fd = b0.fecha; // fechamento: com dia 26, "novembro" = 27/10 a 26/11 (folha de ponto da OMAMA)
