@@ -205,7 +205,9 @@ const PONTO_DDL = ["create table if not exists ponto (id integer primary key, fu
   "insert or ignore into ponto_escala select 21, '2026-12-01', '18:00', '06:00' where not exists (select 1 from migracao where nome='escala_foguistas')",
   "insert or ignore into ponto_escala select 22, '2026-12-02', '18:00', '06:00' where not exists (select 1 from migracao where nome='escala_foguistas')",
   "update funcionario set ponto_livre=0 where id in (21, 22) and not exists (select 1 from migracao where nome='escala_foguistas')",
-  "insert or ignore into migracao values('escala_foguistas')"];
+  "insert or ignore into migracao values('escala_foguistas')",
+  // 04/12: quem tem banco de horas não leva atraso/falta automático — chegar depois só desconta do banco
+  "delete from presenca where auto=1 and funcionario_id in (select id from funcionario where banco_horas=1)"];
 // reconhecimento facial: descritor de 128 números (face-api no tablet); o servidor confere a distância com os rostos cadastrados
 const USA_PONTO = "(f.pin_hash is not null or exists (select 1 from ponto_rosto r where r.funcionario_id=f.id))";
 const LIMIAR_ROSTO = 0.5;
@@ -303,7 +305,7 @@ async function pontoDias(DB, de, ate, fids) {
 }
 // assiduidade sozinha: dia útil sem batida = falta; chegou tarde / saiu cedo além da tolerância = atraso. Lançamento manual sempre ganha.
 async function assidPeloPonto(DB, de, ate, fid) {
-  const pessoas = await all(DB, 'select f.id from funcionario f where f.ativo=1 and coalesce(f.ponto_livre,0)=0 and ' + USA_PONTO + (fid ? ' and f.id=' + Number(fid) : ''));
+  const pessoas = await all(DB, 'select f.id from funcionario f where f.ativo=1 and coalesce(f.ponto_livre,0)=0 and coalesce(f.banco_horas,0)=0 and ' + USA_PONTO + (fid ? ' and f.id=' + Number(fid) : ''));
   if (!pessoas.length || de > ate) return 0;
   const P = await pontoDias(DB, de, ate, pessoas.map(x => x.id)), st = [];
   for (let d = new Date(de + 'T12:00:00Z'); dIso(d) <= ate; d.setUTCDate(d.getUTCDate() + 1)) {
@@ -1005,7 +1007,7 @@ const app = {
             if (!conta) continue;
             tot.trabalhado += x.trabalhado; tot.previsto += x.previsto; tot.saldo += x.saldo;
             if (x.saldo > 0) { tot.extra += x.saldo; if (!x.escala && (x.dow === 0 || x.feriado)) tot.extra100 += x.saldo; else tot.extra50 += x.saldo; } else tot.falta -= x.saldo; // extra paga: domingo/feriado 100%, resto 50%
-            if (x.atraso > b0.tol) tot.atrasos++; if (x.util && !x.batidas.some(y => !y.anulado) && !(x.presenca && ABONA.includes(x.presenca.status))) tot.faltas++;
+            if (x.atraso > b0.tol && !b0.banco.has(f.id)) tot.atrasos++; if (x.util && !x.batidas.some(y => !y.anulado) && !(x.presenca && ABONA.includes(x.presenca.status))) tot.faltas++;
           }
           const bh = b0.banco.has(f.id); return { ...f, dias, tot, banco_horas: bh, banco: bh ? banco : null, jornada: b0.jf[f.id] ? [0, 1, 2, 3, 4, 5, 6].map(d => b0.jf[f.id][d] || { dia: d }) : null, escala: b0.esc[f.id] ? `Escala 12×36, ${b0.esc[f.id].entrada} às ${b0.esc[f.id].saida}` : null };
         });
