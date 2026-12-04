@@ -659,9 +659,9 @@ function fluxoMapa(d,o){
   pos.forEach((p,i)=>{ const c=p.c, f=forma(c), [fu,bo,tx]=cor(c), sel=o.sel===c.k, sw=sel?3:garg&&garg.k===c.k?2:1, st=sel?'#e8a23a':bo, x=p.cx, y=p.cy;
     const sub=c.tipo==='trab'||(c.tipo==='esp'&&f==='ret')?(c.n?fmt(c.n)+(c.velha?' · '+c.velha+' d':''):'vazio'):fmt(c.n)+(c.k==='cq'?' peças':'');
     let g='';
-    if(f==='ret') g=`<rect x="${x-56}" y="${y-30}" width="112" height="60" rx="8" fill="${fu}" stroke="${st}" stroke-width="${sw}"/>${T(x,y-10,13,700,tx,esc(nomeC(c.nome)))}${T(x,y+12,12,400,tx,sub)}`;
-    else if(f==='los') g=`<polygon points="${x},${y-36} ${x+60},${y} ${x},${y+36} ${x-60},${y}" fill="${fu}" stroke="${st}" stroke-width="${sw}"/>${T(x,y-8,13,700,tx,esc(nomeC(c.nome)))}${T(x,y+10,12,400,tx,sub)}`;
-    else g=`<polygon points="${x},${y-34} ${x+54},${y+34} ${x-54},${y+34}" fill="${fu}" stroke="${st}" stroke-width="${sw}"/>${T(x,y+4,15,800,tx,fmt(c.n))}${T(x,y+23,11,600,tx,esc(nomeC(c.nome)))}`;
+    if(f==='ret') g=`<rect x="${x-56}" y="${y-30}" width="112" height="60" rx="8" fill="${fu}" stroke="${st}" stroke-width="${sw}"/>${T(x,y-10,13,700,tx,esc(c.k==='cq'?'Classificação':nomeC(c.nome)))}${T(x,y+12,12,400,tx,sub)}`;
+    else if(f==='los') g=`<polygon points="${x},${y-36} ${x+60},${y} ${x},${y+36} ${x-60},${y}" fill="${fu}" stroke="${st}" stroke-width="${sw}"/>${T(x,y-8,13,700,tx,esc(c.k==='cq'?'Classificação':nomeC(c.nome)))}${T(x,y+10,12,400,tx,sub)}`;
+    else g=`<polygon points="${x},${y-34} ${x+54},${y+34} ${x-54},${y+34}" fill="${fu}" stroke="${st}" stroke-width="${sw}"/>${T(x,y+4,15,800,tx,fmt(c.n))}${T(x,y+23,11,600,tx,esc(c.k==='cq'?'Classificação':nomeC(c.nome)))}`;
     svg+=`<g ${at}="${c.k}" style="cursor:pointer">${garg&&garg.k===c.k?T(x,y-42,11,700,'#d33a3a','GARGALO'):''}${g}</g>`;
     const q=pos[i+1]; if(!q) return;
     if(q.r===p.r){ const dir=q.cx>p.cx?1:-1; setas+=`<line x1="${p.cx+dir*meia(p)}" y1="${y}" x2="${q.cx-dir*(meia(q)+3)}" y2="${y}" stroke="#888" stroke-width="1.5" marker-end="url(#fla)"/>`; }
