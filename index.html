@@ -2080,8 +2080,8 @@ function registrarDefeito(pre){
   $('#dsv').onclick=tenta(async()=>{
     if(!item) throw new Error('Escolha a peça'); if(!motivo) throw new Error('Escolha o motivo');
     const qtd=+$('#dq').value; if(!(qtd>0)) throw new Error('Quantidade inválida');
-    await api('/api/defeitos',{item_id:item.id,qtd,origem,op_codigo:$('#dop').value.trim()||null,motivo,setor_id:+$('#ds').value||null,funcionario_id:+$('#df').value||null,obs:$('#dob').value.trim()||null});
-    toast('Defeito registrado'); modal(''); if(pre.depois) pre.depois(); else if(S.tab==='defeitos') tDefeitos();
+    const rd=await api('/api/defeitos',{item_id:item.id,qtd,origem,op_codigo:$('#dop').value.trim()||null,motivo,setor_id:+$('#ds').value||null,funcionario_id:+$('#df').value||null,obs:$('#dob').value.trim()||null});
+    toast(rd&&rd.op_encerrada?'Defeito registrado · OP encerrada, peça no Defeito':'Defeito registrado'); modal(''); if(pre.depois) pre.depois(); else if(S.tab==='defeitos') tDefeitos();
   });
 }
 
