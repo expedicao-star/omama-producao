@@ -998,7 +998,7 @@ const app = {
             const fora = x.presenca && /^(falta|atestado|folga)/.test(x.presenca.status || '');
             if (t.ponto && !x.fora_periodo) { t.trabalhado += x.trabalhado || 0; if ((x.batidas || []).some(b => !b.anulado)) t.dias++;
               if (!x.hoje) { t.previsto += x.previsto || 0; t.saldo += x.saldo || 0; if (x.saldo > 0) t.extra += x.saldo; if (x.incompleto) t.esqueceu++; } }
-            else if (x.util && !fora && !x.hoje) { t.trabalhado += x.previsto || 0; t.dias++; t.jornada = (t.jornada || 0) + 1; } // sem ponto (ou antes do ponto começar): conta pela jornada
+            else if (!x.hoje && !fora && (x.fora_periodo ? x.dow >= 1 && x.dow <= 5 && !x.feriado : x.util)) { t.trabalhado += x.fora_periodo ? 540 : (x.previsto || 0); t.dias++; t.jornada = (t.jornada || 0) + 1; } // sem ponto (ou antes do ponto começar): conta pela jornada
           }
           return t; });
         return json(req, { de, ate, pessoas });
