@@ -1320,6 +1320,15 @@ const app = {
         return json(req, nomes.map(n => ({ codigo: n.codigo, nome: n.nome, alvo: Math.round((alvo[n.id] || 0) * 1000) / 1000 })).filter(x => Math.abs(x.alvo) > 0.0005));
       }
       if (p === '/api/sensio/log') return json(req, await all(DB, 'select * from sensio_sync order by id desc limit 200'));
+      if (p === '/api/sensio/api' && req.method === 'GET') { // leitura pela API oficial do Sensio (só GET, só admin); a chave fica no segredo SENSIO_API_KEY
+        if (!env.SENSIO_API_KEY) return json(req, { erro: 'Falta o segredo SENSIO_API_KEY no Worker' }, 400);
+        const rota = q('rota') || 'transactions/list/0';
+        if (!/^[a-zA-Z0-9\/_\-]+$/.test(rota)) return json(req, { erro: 'rota inválida' }, 400);
+        const qs = new URLSearchParams(); for (const [k, v] of url.searchParams) if (k !== 'rota' && k !== 'c') qs.set(k, v);
+        const r = await fetch('https://app.sensio.com.br/api/' + rota + (qs.toString() ? '?' + qs : ''), { headers: { Authorization: 'Bearer ' + env.SENSIO_API_KEY, Accept: 'application/json' } });
+        const t = await r.text(); let dados; try { dados = JSON.parse(t); } catch (e) { dados = t.slice(0, 800); }
+        return json(req, { status: r.status, dados });
+      }
       if (p === '/api/sensio/vendas' && req.method === 'POST') {
         // vendas lidas no Sensio: cria o pedido que ainda não existe aqui (com as peças) e atualiza pagamento/tipo dos que já existem
         const TIPO = s => /bonifica|remessa|brinde/i.test(s || '') ? 'brinde' : /consig/i.test(s || '') ? 'consignado' : /^outros/i.test(s || '') ? 'outros' : /devolu/i.test(s || '') ? 'devolucao' : 'cliente';
