@@ -1205,8 +1205,11 @@ const app = {
         const st = [DB.prepare('insert into estoque_mov(item_id, deposito_id, qtd, motivo, op_id) values(?,?,?,?,?)').bind(it.id, DEP_DEFEITO, body.qtd, 'Defeito: ' + body.motivo, op ? op.id : null)];
         if (daPA) st.push(DB.prepare('insert into estoque_mov(item_id, deposito_id, qtd, motivo) values(?,?,?,?)').bind(it.id, DEP_PA, -body.qtd, 'Saiu do P.A. por defeito: ' + body.motivo));
         if (op) st.push(evento(DB, op.id, `Defeito registrado: ${body.qtd} × ${it.nome} (${body.motivo})`));
+        const encerra = !!(op && !daPA && op.status === 'aberta' && op.tipo === 'OP' && Number(body.qtd) >= Number(op.qtd));
+        if (encerra) st.push(DB.prepare("update op_operacao set status='pausado', minutos=coalesce(minutos,0)+max(0,(julianday('now')-julianday(inicio_atual))*1440), inicio_atual=null where op_id=? and status='produzindo' and inicio_atual is not null").bind(op.id),
+          DB.prepare("update op set status='cancelada' where id=?").bind(op.id), evento(DB, op.id, 'OP encerrada por defeito: a peça foi pro Defeito (os blocos não voltam pro Pátio)'));
         await DB.batch(st);
-        return json(req, { ok: true, id: r.meta.last_row_id });
+        return json(req, { ok: true, id: r.meta.last_row_id, op_encerrada: encerra });
       }
       if ((m = p.match(/^\/api\/defeitos\/(\d+)\/(recuperar|retrabalho|descartar)$/)) && req.method === 'POST') {
         const d = await one(DB, 'select * from defeito where id=?', Number(m[1]));
