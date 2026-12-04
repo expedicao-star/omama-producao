@@ -699,7 +699,60 @@ async function comercial(DB) {
   return { hoje, proximo_util: workday(hoje, 1, fer), pedidos: r, pecasEstoque, ritmo, feriados: [...fer], semMad };
 }
 
+// Financeiro do Sensio pela API oficial (só leitura lá): lê os lançamentos aos poucos e atualiza fin_lancamento pelo _id do Sensio (sensio_id)
+async function sensioApi(env, rota) {
+  const r = await fetch('https://app.sensio.com.br/api/' + rota, { headers: { Authorization: 'Bearer ' + env.SENSIO_API_KEY, Accept: 'application/json' } });
+  if (r.status === 429) throw new Error('Sensio API: limite de chamadas, tenta de novo em 3 min');
+  const j = await r.json().catch(() => null);
+  if (!r.ok || !j) throw new Error('Sensio API respondeu ' + r.status);
+  return j;
+}
+async function finSyncSensio(DB, env, paginas) {
+  if (!env.SENSIO_API_KEY) return { erro: 'Falta o segredo SENSIO_API_KEY' };
+  const espera = () => new Promise(r => setTimeout(r, 2600)), vl = v => Math.round((Number(v) || 0) * 100) / 100;
+  const dia = s => s ? new Date(Date.parse(s) - 4 * 3600e3).toISOString().slice(0, 10) : null;
+  await DB.prepare('create table if not exists sync_param (k text primary key, v text)').run();
+  const cats = await sensioApi(env, 'categories'); await espera();
+  const ccs = await sensioApi(env, 'cost-centers'); await espera();
+  const mas = await sensioApi(env, 'money-accounts-list');
+  const CAT = {}, CC = {}, MA = {};
+  (cats.response || []).forEach(c => CAT[c._id] = { nome: String(c.name || '').trim(), tipo: c.type === 'Receita' ? 'R' : 'D' });
+  (ccs.response || []).forEach(c => CC[c._id] = String(c.name || '').trim());
+  (mas.response || []).forEach(c => MA[c._id] = String(c.name || '').trim());
+  const cur = await DB.prepare("select v from sync_param where k='fin_sensio_pag'").first();
+  let pag = Number(cur && cur.v) || 0, total = 0, lidas = 0; const L = [];
+  for (let i = 0; i < paginas; i++) {
+    await espera();
+    const j = await sensioApi(env, 'transactions/list/' + pag);
+    total = Number(j.totalPages) || 0; lidas++;
+    (j.response || []).forEach(x => L.push(x));
+    pag++; if (!total || pag >= total) { pag = 0; break; }
+  }
+  const st0 = [];
+  new Set(L.map(x => x.category).filter(id => CAT[id])).forEach(id => st0.push(DB.prepare('insert or ignore into fin_categoria(nome, tipo) values(?,?)').bind(CAT[id].nome, CAT[id].tipo)));
+  new Set(L.map(x => CC[x.costCenter]).filter(Boolean)).forEach(n => st0.push(DB.prepare('insert or ignore into fin_centro(nome) values(?)').bind(n)));
+  new Set(L.map(x => MA[x.moneyAccount]).filter(Boolean)).forEach(n => st0.push(DB.prepare('insert or ignore into fin_conta(nome) values(?)').bind(n)));
+  if (st0.length) await DB.batch(st0);
+  const [cs, ca, ce] = await Promise.all([DB.prepare('select id, nome from fin_conta').all(), DB.prepare('select id, nome, tipo from fin_categoria').all(), DB.prepare('select id, nome from fin_centro').all()]);
+  const C = {}, CA = {}, CE = {}; (cs.results || []).forEach(x => C[x.nome] = x.id); (ca.results || []).forEach(x => CA[x.tipo + '|' + x.nome] = x.id); (ce.results || []).forEach(x => CE[x.nome] = x.id);
+  const TIPO = { 'A pagar': 'P', 'A receber': 'R', 'Transferência': 'T' }, ST = { 'Em aberto': 'aberto', 'Quitado': 'quitado', 'Cancelado': 'cancelado' };
+  const sql = `insert into fin_lancamento(tipo, descricao, pessoa, conta_id, categoria_id, centro_id, valor, pago, vencimento, competencia, quitacao, parcela, status, origem, sensio_id) values(?,?,?,?,?,?,?,?,?,?,?,?,?,'sensio',?)
+    on conflict(sensio_id) do update set tipo=excluded.tipo, descricao=excluded.descricao, pessoa=coalesce(excluded.pessoa, fin_lancamento.pessoa), conta_id=coalesce(excluded.conta_id, fin_lancamento.conta_id),
+    categoria_id=coalesce(excluded.categoria_id, fin_lancamento.categoria_id), centro_id=coalesce(excluded.centro_id, fin_lancamento.centro_id), valor=excluded.valor, pago=excluded.pago, vencimento=excluded.vencimento,
+    competencia=coalesce(excluded.competencia, fin_lancamento.competencia), quitacao=coalesce(excluded.quitacao, fin_lancamento.quitacao), parcela=coalesce(excluded.parcela, fin_lancamento.parcela), status=excluded.status`;
+  const rows = L.filter(x => x._id && TIPO[x.type] && x.dueDate).map(x => {
+    const c = CAT[x.category], tot = vl(x.total), st = ST[x.status] || 'aberto', pago = st === 'quitado' ? tot : vl(tot - vl(x.totalOpen)), pg = x.payments || [];
+    const quit = x.datePaid || (pg.length ? pg[pg.length - 1].datePaid : null);
+    return DB.prepare(sql).bind(TIPO[x.type], x.description || '(sem descrição)', x.personRazao || x.displayName || x.personName || x.name || null, C[MA[x.moneyAccount]] || null,
+      c ? (CA[c.tipo + '|' + c.nome] || CA['R|' + c.nome] || CA['D|' + c.nome] || null) : null, CE[CC[x.costCenter]] || null, tot, pago, dia(x.dueDate), dia(x.accrualDate), pago > 0 ? dia(quit) : null, x.quota || null, st, x._id);
+  });
+  for (let i = 0; i < rows.length; i += 50) await DB.batch(rows.slice(i, i + 50));
+  await DB.batch([DB.prepare("insert or replace into sync_param(k, v) values('fin_sensio_pag', ?)").bind(String(pag)), DB.prepare("insert or replace into sync_param(k, v) values('fin_sensio_em', datetime('now'))"),
+    DB.prepare('insert into sync_log(origem, resumo) values(?,?)').bind('sensio-api-fin', JSON.stringify({ paginas: lidas, lancamentos: rows.length, proxima: pag, total }))]);
+  return { ok: true, paginas: lidas, lancamentos: rows.length, proxima_pagina: pag, total_paginas: total };
+}
 const app = {
+  async scheduled(ev, env, ctx) { ctx.waitUntil(finSyncSensio(env.DB, env, 20).catch(e => console.log('fin sync sensio: ' + (e && e.message)))); },
   async fetch(req, env) {
     if (req.method === 'OPTIONS') return new Response(null, { headers: cors(req) });
     const url = new URL(req.url), p = url.pathname, q = (k) => url.searchParams.get(k);
@@ -1320,6 +1373,7 @@ const app = {
         return json(req, nomes.map(n => ({ codigo: n.codigo, nome: n.nome, alvo: Math.round((alvo[n.id] || 0) * 1000) / 1000 })).filter(x => Math.abs(x.alvo) > 0.0005));
       }
       if (p === '/api/sensio/log') return json(req, await all(DB, 'select * from sensio_sync order by id desc limit 200'));
+      if (p === '/api/sensio/fin-sync' && req.method === 'POST') return json(req, await finSyncSensio(DB, env, Math.min(20, Number(body.paginas) || 5)));
       if (p === '/api/sensio/api' && req.method === 'GET') { // leitura pela API oficial do Sensio (só GET, só admin); a chave fica no segredo SENSIO_API_KEY
         if (!env.SENSIO_API_KEY) return json(req, { erro: 'Falta o segredo SENSIO_API_KEY no Worker' }, 400);
         const rota = q('rota') || 'transactions/list/0';
