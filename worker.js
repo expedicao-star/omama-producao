@@ -729,7 +729,7 @@ async function finSyncSensio(DB, env, paginas) {
     pag++; if (!total || pag >= total) { pag = 0; break; }
   }
   const st0 = [];
-  new Set(L.map(x => x.category).filter(id => CAT[id])).forEach(id => st0.push(DB.prepare('insert or ignore into fin_categoria(nome, tipo) values(?,?)').bind(CAT[id].nome, CAT[id].tipo)));
+  new Set(L.filter(x => CAT[x.category]).map(x => (x.type === 'A receber' ? 'R' : 'D') + '|' + CAT[x.category].nome)).forEach(k => st0.push(DB.prepare('insert into fin_categoria(nome, tipo) select ?, ? where not exists (select 1 from fin_categoria where nome=?)').bind(k.slice(2), k[0], k.slice(2))));
   new Set(L.map(x => CC[x.costCenter]).filter(Boolean)).forEach(n => st0.push(DB.prepare('insert or ignore into fin_centro(nome) values(?)').bind(n)));
   new Set(L.map(x => MA[x.moneyAccount]).filter(Boolean)).forEach(n => st0.push(DB.prepare('insert or ignore into fin_conta(nome) values(?)').bind(n)));
   if (st0.length) await DB.batch(st0);
@@ -744,7 +744,7 @@ async function finSyncSensio(DB, env, paginas) {
     const c = CAT[x.category], tot = vl(x.total), st = ST[x.status] || 'aberto', pago = st === 'quitado' ? tot : vl(tot - vl(x.totalOpen)), pg = x.payments || [];
     const quit = x.datePaid || (pg.length ? pg[pg.length - 1].datePaid : null);
     return DB.prepare(sql).bind(TIPO[x.type], x.description || '(sem descrição)', x.personRazao || x.displayName || x.personName || x.name || null, C[MA[x.moneyAccount]] || null,
-      c ? (CA[c.tipo + '|' + c.nome] || CA['R|' + c.nome] || CA['D|' + c.nome] || null) : null, CE[CC[x.costCenter]] || null, tot, pago, dia(x.dueDate), dia(x.accrualDate), pago > 0 ? dia(quit) : null, x.quota || null, st, x._id);
+      c ? (CA[(TIPO[x.type] === 'R' ? 'R' : 'D') + '|' + c.nome] || CA['D|' + c.nome] || CA['R|' + c.nome] || null) : null, CE[CC[x.costCenter]] || null, tot, pago, dia(x.dueDate), dia(x.accrualDate), pago > 0 ? dia(quit) : null, x.quota || null, st, x._id);
   });
   for (let i = 0; i < rows.length; i += 50) await DB.batch(rows.slice(i, i + 50));
   await DB.batch([DB.prepare("insert or replace into sync_param(k, v) values('fin_sensio_pag', ?)").bind(String(pag)), DB.prepare("insert or replace into sync_param(k, v) values('fin_sensio_em', datetime('now'))"),
