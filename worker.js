@@ -994,11 +994,11 @@ const app = {
         const P = await pontoDias(DB, de, ate, fs.map(f => f.id));
         const pessoas = fs.map(f => { const t = { id: f.id, nome: f.nome, setor: f.setor, setor_id: f.setor_id, ponto: !!f.ponto, trabalhado: 0, previsto: 0, extra: 0, saldo: 0, esqueceu: 0, dias: 0 };
           for (let d = new Date(de + 'T12:00:00Z'); dIso(d) <= ate; d.setUTCDate(d.getUTCDate() + 1)) {
-            const x = P.dia(f.id, dIso(d)); if (x.fora_periodo) continue;
+            const x = P.dia(f.id, dIso(d));
             const fora = x.presenca && /^(falta|atestado|folga)/.test(x.presenca.status || '');
-            if (t.ponto) { t.trabalhado += x.trabalhado || 0; if ((x.batidas || []).some(b => !b.anulado)) t.dias++;
+            if (t.ponto && !x.fora_periodo) { t.trabalhado += x.trabalhado || 0; if ((x.batidas || []).some(b => !b.anulado)) t.dias++;
               if (!x.hoje) { t.previsto += x.previsto || 0; t.saldo += x.saldo || 0; if (x.saldo > 0) t.extra += x.saldo; if (x.incompleto) t.esqueceu++; } }
-            else if (x.util && !fora && !x.hoje) { t.trabalhado += x.previsto || 0; t.dias++; }
+            else if (x.util && !fora && !x.hoje) { t.trabalhado += x.previsto || 0; t.dias++; t.jornada = (t.jornada || 0) + 1; } // sem ponto (ou antes do ponto começar): conta pela jornada
           }
           return t; });
         return json(req, { de, ate, pessoas });
