@@ -582,25 +582,46 @@ function caixasMapa(d){
   return {caixas,garg,fundo,dias};
 }
 // faixa do mapa (mesma conta do Mapa da fábrica) pra usar no Painel
-function faixaMapa(d,grande){
-  const {caixas,garg,fundo}=caixasMapa(d), w=grande?150:104;
-  return `<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:stretch">${caixas.map((c,i)=>`${i?'<div style="align-self:center;color:var(--mut)">→</div>':''}<div class="card" data-mapa="${c.k}" style="cursor:pointer;width:${w}px;padding:8px;background:${fundo(c)};${c.tipo==='esp'?'border:2px dashed #9db6e0;':''}${c.tipo==='ped'?'border-top:5px solid '+c.cor+';':''}">
-    <div style="font-size:${grande?16:11}px;font-weight:700;min-height:${grande?40:28}px">${esc(c.nome)}</div><div style="font-size:${grande?40:24}px;font-weight:800;line-height:1.1">${fmt(c.n)}</div>
-    ${garg&&garg.k===c.k?'<div class="tag" style="background:var(--bad);color:#fff;margin-top:3px">gargalo</div>':''}</div>`).join('')}</div>`;
+function fluxoMapa(d,o){
+  o=o||{}; const {caixas,garg}=caixasMapa(d), at=o.attr||'data-mapa', N=5, CW=136, RH=128, Y0=34;
+  const rt=(d.ops||[]).filter(x=>x.operacao_tipo_id===10).reduce((s,x)=>s+x.qtd,0);
+  const nomeC=n=>n.replace(/^Aguardando /,'Esp. ').replace(/^Controle de qualidade$/,'Qualidade').replace(/^Torno Fase/,'Torno fase');
+  const forma=c=>c.k==='cq'?'los':(c.k==='mad'||c.k==='pr'||/^Aguardando/.test(c.nome))?'tri':'ret';
+  const cor=c=>{ if(garg&&garg.k===c.k) return ['#fde8e8','#d33a3a','#8a1f1f'];
+    if(c.k==='pr'||c.k==='cq') return ['#e1f5ee','#1d9e75','#085041'];
+    if(!c.n) return ['#f3f3f1','#b4b2a9','#5f5e5a'];
+    if(c.k==='mad'||forma(c)==='tri') return ['#fdf1dc','#d99a2b','#633806'];
+    return ['#efeafd','#9f76ff','#3c3489']; };
+  const pos=caixas.map((c,i)=>{ const r=Math.floor(i/N), j=i%N, col=r%2?N-1-j:j; return {c,r,cx:68+CW*col,cy:Y0+r*RH+32}; });
+  const meia=p=>{ const f=forma(p.c); return f==='ret'?56:f==='los'?60:27; };
+  const T=(x,y,s,w,cl,txt)=>`<text x="${x}" y="${y}" text-anchor="middle" dominant-baseline="central" font-size="${s}" font-weight="${w}" fill="${cl}">${txt}</text>`;
+  let svg='', setas='';
+  pos.forEach((p,i)=>{ const c=p.c, f=forma(c), [fu,bo,tx]=cor(c), sel=o.sel===c.k, sw=sel?3:garg&&garg.k===c.k?2:1, st=sel?'#e8a23a':bo, x=p.cx, y=p.cy;
+    const sub=c.tipo==='trab'||(c.tipo==='esp'&&f==='ret')?(c.n?fmt(c.n)+(c.velha?' · '+c.velha+' d':''):'vazio'):fmt(c.n)+(c.k==='cq'?' peças':'');
+    let g='';
+    if(f==='ret') g=`<rect x="${x-56}" y="${y-30}" width="112" height="60" rx="8" fill="${fu}" stroke="${st}" stroke-width="${sw}"/>${T(x,y-10,13,700,tx,esc(nomeC(c.nome)))}${T(x,y+12,12,400,tx,sub)}`;
+    else if(f==='los') g=`<polygon points="${x},${y-36} ${x+60},${y} ${x},${y+36} ${x-60},${y}" fill="${fu}" stroke="${st}" stroke-width="${sw}"/>${T(x,y-8,13,700,tx,esc(nomeC(c.nome)))}${T(x,y+10,12,400,tx,sub)}`;
+    else g=`<polygon points="${x},${y-34} ${x+54},${y+34} ${x-54},${y+34}" fill="${fu}" stroke="${st}" stroke-width="${sw}"/>${T(x,y+4,15,800,tx,fmt(c.n))}${T(x,y+23,11,600,tx,esc(nomeC(c.nome)))}`;
+    svg+=`<g ${at}="${c.k}" style="cursor:pointer">${garg&&garg.k===c.k?T(x,y-42,11,700,'#d33a3a','GARGALO'):''}${g}</g>`;
+    const q=pos[i+1]; if(!q) return;
+    if(q.r===p.r){ const dir=q.cx>p.cx?1:-1; setas+=`<line x1="${p.cx+dir*meia(p)}" y1="${y}" x2="${q.cx-dir*(meia(q)+3)}" y2="${y}" stroke="#888" stroke-width="1.5" marker-end="url(#fla)"/>`; }
+    else setas+=`<line x1="${x}" y1="${y+(f==='tri'?34:f==='los'?36:30)}" x2="${x}" y2="${q.cy-(forma(q.c)==='tri'?34:forma(q.c)==='los'?36:30)-3}" stroke="#888" stroke-width="1.5" marker-end="url(#fla)"/>`;
+    if(c.k==='cq') setas+=T((p.cx+q.cx)/2,y-10,11,600,'#1d9e75','sim');
+  });
+  const cq=pos.find(p=>p.c.k==='cq'); let H=Y0+(Math.floor((caixas.length-1)/N)+1)*RH;
+  if(cq){ const y=cq.cy+36+58; svg+=`<line x1="${cq.cx}" y1="${cq.cy+36}" x2="${cq.cx}" y2="${y-25}" stroke="#888" stroke-width="1.5" marker-end="url(#fla)"/>${T(cq.cx+16,cq.cy+50,11,600,'#993c1d','não')}
+    <g><rect x="${cq.cx-56}" y="${y-22}" width="112" height="44" rx="8" fill="#faece7" stroke="#d85a30" stroke-width="1"/>${T(cq.cx,y-7,13,700,'#712b13','Retrabalho')}${T(cq.cx,y+10,11,400,'#712b13',rt?fmt(rt)+' · volta pro acab.':'volta pro acabamento')}</g>`; H=Math.max(H,y+40); }
+  return `<svg viewBox="0 0 680 ${H}" style="width:100%;max-width:${o.grande?1100:900}px;display:block;font-family:inherit"><defs><marker id="fla" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M2 1L8 5L2 9" fill="none" stroke="#888" stroke-width="1.5" stroke-linecap="round"/></marker></defs>${setas}${svg}</svg>
+  <div class="mut" style="font-size:11px;margin-top:4px">▭ etapa · △ peça parada esperando · ◇ inspeção · vermelho = gargalo · "5 d" = peça mais antiga ali</div>`;
 }
+function faixaMapa(d,grande){ return fluxoMapa(d,{grande}); }
 async function tMapa(){
   app.innerHTML='<div class="card vazio">Carregando…</div>';
   const d=await api('/api/mapa');
   const {caixas,garg,fundo,dias}=caixasMapa(d);
   const desenha=()=>{
-    app.innerHTML=`<p class="mut" style="margin:0 2px 10px">Onde estão as peças agora. Quanto mais forte a cor, mais peça parada ali. Clique numa etapa pra ver as OPs.</p>
-      <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:stretch">${caixas.map((c,i)=>`${i?'<div style="align-self:center;color:var(--mut);font-size:20px">→</div>':''}
-        <div class="card" data-cx="${c.k}" style="cursor:pointer;width:138px;padding:10px;background:${fundo(c)};${c.tipo==='esp'?'border:2px dashed #9db6e0;':''}${S.mcx===c.k?'outline:3px solid var(--amb);':''}${c.tipo==='ped'?'border-top:5px solid '+c.cor+';':''}">
-          <div style="font-size:12px;font-weight:700;min-height:30px">${esc(c.nome)}</div>
-          <div style="font-size:30px;font-weight:800;line-height:1.1">${fmt(c.n)}</div>
-          <div class="mut" style="font-size:11px">${c.tipo==='ped'?'peças de pedido':c.tipo==='esp'?'esperando':(c.trab?c.trab+' sendo feitas · ':'')+(c.n-c.trab)+' na fila'}</div>
-          ${c.velha?`<div style="font-size:11px;margin-top:2px;${c.velha>7?'color:var(--bad);font-weight:700':''}">mais antiga: ${c.velha} dia${c.velha>1?'s':''}</div>`:''}
-          ${garg&&garg.k===c.k?'<div class="tag" style="background:var(--bad);color:#fff;margin-top:4px">gargalo</div>':''}</div>`).join('')}</div>
+    app.innerHTML=`<p class="mut" style="margin:0 2px 10px">Onde estão as peças agora. Clique numa etapa pra ver as OPs.</p>
+      <div class="card">${fluxoMapa(d,{attr:'data-cx',sel:S.mcx,grande:true})}</div>
       <div id="mdet" style="margin-top:14px"></div>`;
     app.querySelectorAll('[data-cx]').forEach(b=>b.onclick=()=>{ S.mcx=S.mcx===b.dataset.cx?null:b.dataset.cx; desenha(); });
     const c=caixas.find(x=>x.k===S.mcx); if(!c) return;
