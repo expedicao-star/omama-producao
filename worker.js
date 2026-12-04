@@ -1504,6 +1504,7 @@ const app = {
         const quem = func ? func.nome : generico ? 'Operador' : 'Líder';
         let upd;
         if (acao === 'iniciar' && oo.so_clique) return json(req, { erro: 'Essa etapa é só finalizar (entrada no P.A.)' }, 400);
+        if (acao === 'finalizar' && oo.operacao_tipo_id === 9 && !['A', 'B', 'C', 'D'].includes(body.classe)) return json(req, { erro: 'Escolha a classe da peça (A, B, C ou D) pra finalizar o controle de qualidade' }, 400);
         if (acao === 'finalizar' && oo.so_clique) {
           if (oo.status === 'finalizado') return json(req, { erro: 'Já finalizada' }, 400);
           upd = DB.prepare("update op_operacao set status='finalizado', minutos=0, inicio=coalesce(inicio,?), fim=?, inicio_atual=null, sem_registro=0 where id=?").bind(now, now, oo.id);
