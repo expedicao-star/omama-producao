@@ -588,7 +588,7 @@ function fluxoProcesso(){
   const D=(x,y,t)=>S2.push(`<polygon points="${x},${y-40} ${x+65},${y} ${x},${y+40} ${x-65},${y}" fill="#fff" stroke="#555" stroke-width="1.5"/>`+T(x,y,t,12,600,'#333'));
   const TR=(x,y,t)=>S2.push(`<polygon points="${x},${y-30} ${x+42},${y+26} ${x-42},${y+26}" fill="#fdf1dc" stroke="#d99a2b"/>`+T(x,y+12,t,10,700,'#633806'));
   const C=(x,y,t)=>S2.push(`<circle cx="${x}" cy="${y}" r="34" fill="#9f76ff"/>`+T(x,y,t,12,700,'#fff'));
-  const P=(x,y,ok,tx)=>S2.push(`<rect x="${x-22}" y="${y-12}" width="44" height="24" rx="4" fill="${ok?'#6cc68a':'#ef6461'}"/>`+T(x,y,tx||(ok?'Sim':'Não'),11,700,'#fff'));
+  const P=(x,y,ok,tx,w,c)=>{ w=w||44; S2.push(`<rect x="${x-w/2}" y="${y-12}" width="${w}" height="24" rx="4" fill="${c||(ok?'#6cc68a':'#ef6461')}"/>`+T(x,y,tx||(ok?'Sim':'Não'),11,700,'#fff')); };
   const A=d=>L.push(`<path d="${d}" fill="none" stroke="#777" stroke-width="1.5" marker-end="url(#fp)"/>`);
   const COM=['#e1f5ee','#1d9e75','#085041'], MAD=['#fdf1dc','#d99a2b','#633806'], RT=['#faece7','#d85a30','#712b13'];
   // comercial / madeira
@@ -604,10 +604,11 @@ function fluxoProcesso(){
   R(470,530,'Estufa'); A('M520 530 L565 530'); TR(590,530,'Esp. fase B'); A('M615 530 L653 530'); R(705,530,'Torno fase B');
   A('M705 552 L705 606'); R(705,630,'Marcenaria B'); A('M655 630 L642 630'); R(590,630,'Lixamento',undefined,100); A('M540 630 L527 630'); R(470,630,'Acabamento',undefined,100);
   A('M420 630 L387 630'); D(320,630,'Controle de|qualidade|(A, B, C, D)');
-  A('M320 670 L320 698'); P(320,710,0,'C / D'); A('M342 710 L418 710'); R(470,710,'Retrabalho (RT)',RT,100); A('M470 688 L470 654');
-  A('M255 630 L222 630'); P(200,630,1,'A / B'); A('M178 630 L130 630'); TR(100,630,'P.A. pronta');
+  A('M320 670 L320 698'); P(320,710,0,'Reprovada',72); A('M356 710 L418 710'); R(470,710,'Retrabalho (RT)',RT,100); A('M470 688 L470 654');
+  A('M255 630 L230 630 L230 610 L204 610'); P(180,610,1,'A / B'); A('M158 610 L131 610'); TR(100,610,'P.A. (venda)');
+  A('M230 630 L230 705 L204 705'); P(180,705,1,'C / D',44,'#e8a23a'); A('M158 705 L131 705'); TR(100,705,'Brinde');
   // expedição
-  A('M100 656 L100 800 L960 800 L960 70 L937 70');
+  A('M66 625 L45 625 L45 800 L960 800 L960 70 L937 70');
   R(880,70,'Embalagem',COM); A('M880 92 L880 136'); R(880,160,'Emitir NF',COM); A('M880 182 L880 226'); R(880,250,'Expedição /|transportadora',COM);
   A('M880 272 L880 316'); R(880,340,'Entregue ao|cliente',COM); A('M880 362 L880 406'); R(880,430,'Acompanhamento|cliente',COM,120); A('M880 452 L880 492'); C(880,528,'Fim');
   return `<svg viewBox="0 0 1000 850" style="width:100%;min-width:760px;max-width:1200px;display:block;font-family:inherit"><defs><marker id="fp" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M2 1L8 5L2 9" fill="none" stroke="#777" stroke-width="1.5" stroke-linecap="round"/></marker></defs>${L.join('')}${S2.join('')}</svg>
