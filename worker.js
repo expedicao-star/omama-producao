@@ -1547,6 +1547,13 @@ const app = {
         const semTempo = oo.so_clique ? '' : generico ? ' (sem registro: tempo padrão usado como estimado)' : acao === 'finalizar' && !oo.espera && oo.status === 'pendente' ? ' (sem registro de tempo: não foi iniciada)' : '';
         await DB.batch([upd, ...pausaSt, evento(DB, oo.op_id, `${quem} ${verbo} ${oo.nome}${semTempo}${motivoPausa}`)]);
         await recalcularOp(DB, oo.op_id);
+        if (acao === 'finalizar' && oo.operacao_tipo_id === 9 && ['A', 'B', 'C', 'D'].includes(body.classe)) {
+          const npc = Math.max(1, Math.ceil((Number(oo.op_qtd) || 1) - 1e-9)), st = [];
+          for (let n = 1; n <= npc; n++) st.push(DB.prepare(`insert into peca_qualidade(op_id, numero, classe, obs, resultado) values(?,?,?,?,'aprovada')
+            on conflict(op_id, numero) do update set classe=excluded.classe, obs=excluded.obs, resultado=excluded.resultado, atualizado_em=datetime('now')`).bind(oo.op_id, n, body.classe, body.obs || null));
+          st.push(evento(DB, oo.op_id, `Qualidade: classe ${body.classe} no controle de qualidade (${body.classe < 'C' ? 'venda' : 'brinde'})`));
+          await DB.batch(st);
+        }
         return json(req, { ok: true });
       }
 
