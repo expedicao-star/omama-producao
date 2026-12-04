@@ -240,8 +240,13 @@ const acao = tenta(async (o, tipo, depois) => {
   if (tipo==='reabrir' && !confirm('Reabrir essa operação?')) return;
   let pausa={};
   if (tipo==='pausar') { pausa=await motivoPausa(o); if(!pausa) return; }
-  await api(`/api/operacoes/${o.id}/${tipo}`, {funcionario_id, ...pausa});
-  toast({iniciar:'▶ Iniciada',pausar:'⏸ Pausada',finalizar:'✓ Finalizada',reabrir:'Reaberta'}[tipo]);
+  let cq={};
+  if (tipo==='finalizar' && o.operacao_tipo_id===9) {
+    const c=await escolher('Classe da peça no controle de qualidade', [{id:1,nome:'A',sub:'venda'},{id:2,nome:'B',sub:'venda'},{id:3,nome:'C',sub:'brinde'},{id:4,nome:'D',sub:'brinde'}]);
+    if (!c) return; cq={classe:'ABCD'[c-1]};
+  }
+  await api(`/api/operacoes/${o.id}/${tipo}`, {funcionario_id, ...pausa, ...cq});
+  toast(cq.classe?'✓ Finalizada · classe '+cq.classe:{iniciar:'▶ Iniciada',pausar:'⏸ Pausada',finalizar:'✓ Finalizada',reabrir:'Reaberta'}[tipo]);
   depois();
 });
 const MOTIVOS_PAUSA=['Almoço / intervalo','Fim do expediente','Falta de material','Manutenção da máquina','Acidente','Saúde / foi ao médico','Esperando outra etapa','Chamado pra outra tarefa','Outro'];
