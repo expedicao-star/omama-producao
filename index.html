@@ -583,36 +583,64 @@ function caixasMapa(d){
 }
 // faixa do mapa (mesma conta do Mapa da fábrica) pra usar no Painel
 function fluxoProcesso(){
-  const S2=[], L=[], T=(x,y,t,s,w,c)=>{ const ls=String(t).split('|'); return ls.map((l,i)=>`<text x="${x}" y="${y+(i-(ls.length-1)/2)*15}" text-anchor="middle" dominant-baseline="central" font-size="${s||12}" font-weight="${w||600}" fill="${c||'#333'}">${l}</text>`).join(''); };
-  const R=(x,y,t,c,w)=>{ w=w||110; c=c||['#efeafd','#9f76ff','#3c3489']; S2.push(`<rect x="${x-w/2}" y="${y-22}" width="${w}" height="44" rx="6" fill="${c[0]}" stroke="${c[1]}"/>`+T(x,y,t,12,600,c[2])); };
-  const D=(x,y,t)=>S2.push(`<polygon points="${x},${y-40} ${x+65},${y} ${x},${y+40} ${x-65},${y}" fill="#fff" stroke="#555" stroke-width="1.5"/>`+T(x,y,t,12,600,'#333'));
-  const TR=(x,y,t)=>S2.push(`<polygon points="${x},${y-30} ${x+42},${y+26} ${x-42},${y+26}" fill="#fdf1dc" stroke="#d99a2b"/>`+T(x,y+12,t,10,700,'#633806'));
-  const C=(x,y,t)=>S2.push(`<circle cx="${x}" cy="${y}" r="34" fill="#9f76ff"/>`+T(x,y,t,12,700,'#fff'));
+  const S2=[], L=[], T=(x,y,t,s,w,c,cl)=>{ const ls=String(t).split('|'); return ls.map((l,i)=>`<text${cl?` class="${cl}"`:''} x="${x}" y="${y+(i-(ls.length-1)/2)*15}" text-anchor="middle" dominant-baseline="central" font-size="${s||12}" font-weight="${w||600}" fill="${c||'#333'}">${l}</text>`).join(''); };
+  const G=(k,s)=>S2.push(`<g data-k="${k}" style="cursor:pointer">${s}</g>`);
+  const B=(k,x,y)=>`<g class="fz" data-n="${k}"><circle cx="${x}" cy="${y}" r="11" fill="#fff" stroke="#9f76ff"/><text x="${x}" y="${y}" text-anchor="middle" dominant-baseline="central" font-size="10" font-weight="800" fill="#3c3489"></text></g>`;
+  const R=(k,x,y,t,c,w)=>{ w=w||110; c=c||['#efeafd','#9f76ff','#3c3489']; G(k,`<rect x="${x-w/2}" y="${y-22}" width="${w}" height="44" rx="6" fill="${c[0]}" stroke="${c[1]}"/>`+T(x,y,t,12,600,c[2])+B(k,x+w/2-4,y-20)); };
+  const D=(k,x,y,t)=>G(k,`<polygon points="${x},${y-40} ${x+65},${y} ${x},${y+40} ${x-65},${y}" fill="#fff" stroke="#555" stroke-width="1.5"/>`+T(x,y,t,12,600,'#333')+B(k,x+40,y-30));
+  const TR=(k,x,y,t)=>G(k,`<polygon points="${x},${y-30} ${x+42},${y+26} ${x-42},${y+26}" fill="#fdf1dc" stroke="#d99a2b"/>`+T(x,y+12,t,10,700,'#633806')+B(k,x+30,y-24));
+  const C=(k,x,y,t)=>G(k,`<circle cx="${x}" cy="${y}" r="34" fill="#9f76ff"/>`+T(x,y,t,12,700,'#fff'));
   const P=(x,y,ok,tx,w,c)=>{ w=w||44; S2.push(`<rect x="${x-w/2}" y="${y-12}" width="${w}" height="24" rx="4" fill="${c||(ok?'#6cc68a':'#ef6461')}"/>`+T(x,y,tx||(ok?'Sim':'Não'),11,700,'#fff')); };
   const A=d=>L.push(`<path d="${d}" fill="none" stroke="#777" stroke-width="1.5" marker-end="url(#fp)"/>`);
   const COM=['#e1f5ee','#1d9e75','#085041'], MAD=['#fdf1dc','#d99a2b','#633806'], RT=['#faece7','#d85a30','#712b13'];
-  // comercial / madeira
-  C(60,70,'Pedido|pago'); A('M94 70 L133 70'); R(190,70,'Lançar pedido|no Cerne',COM); A('M245 70 L293 70');
-  D(360,70,'Tem no estoque|pra venda?'); A('M425 70 L456 70'); P(480,70,1); A('M502 70 L543 70'); R(600,70,'Reservar peça|do estoque',COM); A('M655 70 L823 70');
-  A('M360 110 L360 136'); P(360,150,0); A('M360 162 L360 188'); D(360,230,'Tem bloco|no Pátio?');
-  A('M295 230 L254 230'); P(230,230,0); A('M208 230 L157 230'); R(100,230,'Comprar|madeira',MAD); A('M100 252 L100 296'); R(100,320,'Entrada de|madeira',MAD);
-  A('M100 342 L100 400 L293 400'); A('M360 270 L360 306'); P(360,320,1); A('M360 332 L360 376'); R(360,400,'Abrir OP|(bloco sai do Pátio)',undefined,130);
-  // produção
+  C('ini',60,70,'Pedido|pago'); A('M94 70 L133 70'); R('lan',190,70,'Lançar pedido|no Cerne',COM); A('M245 70 L293 70');
+  D('est',360,70,'Tem no estoque|pra venda?'); A('M425 70 L456 70'); P(480,70,1); A('M502 70 L543 70'); R('res',600,70,'Reservar peça|do estoque',COM); A('M655 70 L823 70');
+  A('M360 110 L360 136'); P(360,150,0); A('M360 162 L360 188'); D('blo',360,230,'Tem bloco|no Pátio?');
+  A('M295 230 L254 230'); P(230,230,0); A('M208 230 L157 230'); R('mad',100,230,'Comprar|madeira',MAD); A('M100 252 L100 296'); R('ent',100,320,'Entrada de|madeira',MAD);
+  A('M100 342 L100 400 L293 400'); A('M360 270 L360 306'); P(360,320,1); A('M360 332 L360 376'); R('abr',360,400,'Abrir OP|(bloco sai do Pátio)',undefined,130);
   S2.push(`<rect x="30" y="468" width="760" height="282" rx="12" fill="none" stroke="#9f76ff" stroke-dasharray="6 5"/>`+T(770,488,'Produção (OP)',12,700,'#9f76ff').replace('text-anchor="middle"','text-anchor="end"'));
   A('M360 422 L360 452 L100 452 L100 506');
-  R(100,530,'Marcenaria A'); A('M150 530 L178 530'); R(230,530,'Torno fase A'); A('M280 530 L325 530'); TR(350,530,'Esp. estufa'); A('M375 530 L418 530');
-  R(470,530,'Estufa'); A('M520 530 L565 530'); TR(590,530,'Esp. fase B'); A('M615 530 L653 530'); R(705,530,'Torno fase B');
-  A('M705 552 L705 606'); R(705,630,'Marcenaria B'); A('M655 630 L642 630'); R(590,630,'Lixamento',undefined,100); A('M540 630 L527 630'); R(470,630,'Acabamento',undefined,100);
-  A('M420 630 L387 630'); D(320,630,'Controle de|qualidade|(A, B, C, D)');
-  A('M320 670 L320 698'); P(320,710,0,'Reprovada',72); A('M356 710 L418 710'); R(470,710,'Retrabalho (RT)',RT,100); A('M470 688 L470 654');
-  A('M255 630 L230 630 L230 610 L204 610'); P(180,610,1,'A / B'); A('M158 610 L131 610'); TR(100,610,'P.A. (venda)');
-  A('M230 630 L230 705 L204 705'); P(180,705,1,'C / D',44,'#e8a23a'); A('M158 705 L131 705'); TR(100,705,'Brinde');
-  // expedição
+  R('t1',100,530,'Marcenaria A'); A('M150 530 L178 530'); R('t2',230,530,'Torno fase A'); A('M280 530 L325 530'); TR('t3',350,530,'Esp. estufa'); A('M375 530 L418 530');
+  R('t4',470,530,'Estufa'); A('M520 530 L565 530'); TR('t5',590,530,'Esp. fase B'); A('M615 530 L653 530'); R('t6',705,530,'Torno fase B');
+  A('M705 552 L705 606'); R('t7',705,630,'Marcenaria B'); A('M655 630 L642 630'); R('t11',590,630,'Lixamento',undefined,100); A('M540 630 L527 630'); R('t8',470,630,'Acabamento',undefined,100);
+  A('M420 630 L387 630'); D('t9',320,630,'Controle de|qualidade|(A, B, C, D)');
+  A('M320 670 L320 698'); P(320,710,0,'Reprovada',72); A('M356 710 L418 710'); R('t10',470,710,'Retrabalho (RT)',RT,100); A('M470 688 L470 654');
+  A('M255 630 L230 630 L230 610 L204 610'); P(180,610,1,'A / B'); A('M158 610 L131 610'); TR('pr',100,610,'P.A. (venda)');
+  A('M230 630 L230 705 L204 705'); P(180,705,1,'C / D',44,'#e8a23a'); A('M158 705 L131 705'); TR('bri',100,705,'Brinde');
   A('M66 625 L45 625 L45 800 L960 800 L960 70 L937 70');
-  R(880,70,'Embalagem',COM); A('M880 92 L880 136'); R(880,160,'Emitir NF',COM); A('M880 182 L880 226'); R(880,250,'Expedição /|transportadora',COM);
-  A('M880 272 L880 316'); R(880,340,'Entregue ao|cliente',COM); A('M880 362 L880 406'); R(880,430,'Acompanhamento|cliente',COM,120); A('M880 452 L880 492'); C(880,528,'Fim');
-  return `<svg viewBox="0 0 1000 850" style="width:100%;min-width:760px;max-width:1200px;display:block;font-family:inherit"><defs><marker id="fp" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M2 1L8 5L2 9" fill="none" stroke="#777" stroke-width="1.5" stroke-linecap="round"/></marker></defs>${L.join('')}${S2.join('')}</svg>
-  <div class="mut" style="font-size:11px;margin-top:6px">● início/fim · ▭ etapa (verde = comercial/expedição, roxo = produção, amarelo = madeira) · △ peça parada · ◇ decisão</div>`;
+  R('emb',880,70,'Embalagem',COM); A('M880 92 L880 136'); R('nf',880,160,'Emitir NF',COM); A('M880 182 L880 226'); R('exp',880,250,'Expedição /|transportadora',COM);
+  A('M880 272 L880 316'); R('entg',880,340,'Entregue ao|cliente',COM); A('M880 362 L880 406'); R('aco',880,430,'Acompanhamento|cliente',COM,120); A('M880 452 L880 492'); C('fim',880,528,'Fim');
+  return `<svg id="fpsvg" viewBox="0 0 1000 850" style="width:100%;display:block;font-family:inherit;touch-action:none;user-select:none;cursor:grab"><style>#fpsvg .fz{display:none}#fpsvg.zoom .fz{display:inline}#fpsvg [data-k]:hover>*:first-child{stroke-width:3}</style><defs><marker id="fp" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M2 1L8 5L2 9" fill="none" stroke="#777" stroke-width="1.5" stroke-linecap="round"/></marker></defs>${L.join('')}${S2.join('')}</svg>`;
+}
+const FP_INFO={ini:['Pedido pago','O cliente pagou. A partir daqui o pedido entra na fila.'],lan:['Lançar pedido no Cerne','Comercial → Pedidos → Novo pedido, com o mesmo número do Sensio.'],
+  est:['Tem no estoque pra venda?','Confere em Comercial → Estoque pra venda se já tem a peça pronta.'],res:['Reservar peça do estoque','A peça pronta vai pro pedido e segue pra embalagem.'],
+  blo:['Tem bloco no Pátio?','Confere se o bloco que a peça usa (composição) está no Pátio.'],mad:['Comprar madeira','Peças de pedido paradas esperando bloco.'],ent:['Entrada de madeira','Estoque → Entrada de madeira. O bloco entra no Pátio.'],
+  abr:['Abrir OP','Uma peça por OP. Os blocos saem do Pátio quando a OP é aberta.'],t9:['Controle de qualidade','Classifica a peça: A/B vai pra venda (P.A.), C/D vira brinde, reprovada vai pro retrabalho.'],
+  t10:['Retrabalho (RT)','OP de uma etapa só, pra peça reprovada. Depois volta pro acabamento.'],pr:['P.A. (venda)','Peça pronta, classe A ou B.'],bri:['Brinde','Peça classe C ou D.'],
+  emb:['Embalagem','Peça embalada pro envio.'],nf:['Emitir NF','Nota fiscal do envio (aparece no card do pedido).'],exp:['Expedição / transportadora','Comercial → Expedição.'],
+  entg:['Entregue ao cliente','Pedido entregue.'],aco:['Acompanhamento cliente','Comercial → Acompanhamento cliente: pós-venda e trocas.'],fim:['Fim','']};
+function fpLigar(root,d){
+  const sv=root.querySelector('#fpsvg'), tip=root.querySelector('#fptip'); if(!sv) return;
+  const {caixas}=d?caixasMapa(d):{caixas:[]}, cx=k=>caixas.find(c=>c.k===(k==='mad'?'mad':k));
+  sv.querySelectorAll('[data-n]').forEach(g=>{ const k=g.dataset.n, c=k==='t9'?{n:(cx('t9')||{n:0}).n+(cx('cq')||{n:0}).n}:cx(k); if(c&&c.n) g.querySelector('text').textContent=c.n; else g.remove(); });
+  let vb=(S.fpvb||[0,0,1000,850]).slice();
+  const set=()=>{ sv.setAttribute('viewBox',vb.join(' ')); sv.classList.toggle('zoom',1000/vb[2]>=1.35); S.fpvb=vb.slice(); };
+  const pt=e=>{ const r=sv.getBoundingClientRect(); return [vb[0]+(e.clientX-r.left)/r.width*vb[2], vb[1]+(e.clientY-r.top)/r.height*vb[3]]; };
+  const zoom=(f,p)=>{ const w=Math.min(1000,Math.max(160,vb[2]*f)), h=w*0.85, [x,y]=p||[vb[0]+vb[2]/2,vb[1]+vb[3]/2]; vb=[x-(x-vb[0])*w/vb[2], y-(y-vb[1])*h/vb[3], w, h]; set(); };
+  sv.addEventListener('wheel',e=>{ e.preventDefault(); zoom(e.deltaY>0?1.15:1/1.15,pt(e)); },{passive:false});
+  let ar=null; sv.addEventListener('pointerdown',e=>{ ar=[e.clientX,e.clientY]; sv.style.cursor='grabbing'; });
+  window.addEventListener('pointerup',()=>{ ar=null; sv.style.cursor='grab'; },{once:false});
+  sv.addEventListener('pointermove',e=>{ if(!ar) return; const r=sv.getBoundingClientRect(); vb[0]-=(e.clientX-ar[0])/r.width*vb[2]; vb[1]-=(e.clientY-ar[1])/r.height*vb[3]; ar=[e.clientX,e.clientY]; set(); });
+  root.querySelector('#fpz1').onclick=()=>zoom(1/1.3); root.querySelector('#fpz2').onclick=()=>zoom(1.3); root.querySelector('#fpz0').onclick=()=>{ vb=[0,0,1000,850]; set(); };
+  const info=k=>{ const c=k==='t9'?cx('t9'):cx(k), [tit,txt]=FP_INFO[k]||[c?c.nome:k,''];
+    let h=`<b>${esc(tit)}</b>${txt?`<div style="margin-top:3px">${esc(txt)}</div>`:''}`;
+    if(c){ h+=`<div style="margin-top:6px"><b>${fmt(c.n)}</b> peça${c.n===1?'':'s'}${c.trab?` · ${c.trab} sendo feita${c.trab>1?'s':''}`:''}${c.tipo==='trab'&&c.n-c.trab>0?` · ${c.n-c.trab} na fila`:''}${c.velha?` · mais antiga: ${c.velha} d`:''}</div>`;
+      if(c.ops&&c.ops.length) h+=`<div class="mut" style="margin-top:4px;font-size:11px">${c.ops.slice(0,5).map(o=>esc(nomeOp(o.codigo)+' · '+o.item)).join('<br>')}${c.ops.length>5?'<br>+ '+(c.ops.length-5)+' outras':''}</div>`; }
+    if(k==='t9'&&cx('cq')&&cx('cq').n) h+=`<div style="margin-top:4px">${cx('cq').n} peça(s) de pedido esperando classe</div>`;
+    return h; };
+  sv.querySelectorAll('[data-k]').forEach(g=>{ const mostra=e=>{ tip.innerHTML=info(g.dataset.k); tip.style.display='block'; const r=(tip.offsetParent||root).getBoundingClientRect(); tip.style.left=Math.min(e.clientX-r.left+14,r.width-270)+'px'; tip.style.top=(e.clientY-r.top+14)+'px'; };
+    g.addEventListener('mousemove',mostra); g.addEventListener('mouseleave',()=>tip.style.display='none'); g.addEventListener('click',e=>{ e.stopPropagation(); mostra(e); }); });
+  set();
 }
 function fluxoMapa(d,o){
   o=o||{}; const {caixas,garg}=caixasMapa(d), at=o.attr||'data-mapa', N=5, CW=136, RH=128, Y0=34;
@@ -652,7 +680,7 @@ async function tMapa(){
   const d=await api('/api/mapa');
   const {caixas,garg,fundo,dias}=caixasMapa(d);
   const desenha=()=>{
-    if(S.fluxoProc){ app.innerHTML=`<div class="row" style="margin-bottom:10px"><button class="btn sec sm" id="fpv">← Mapa da fábrica</button><b style="margin-left:8px">Fluxograma de produção</b></div><div class="card" style="overflow-x:auto">${fluxoProcesso()}</div>`; $('#fpv').onclick=()=>{ S.fluxoProc=false; desenha(); }; return; }
+    if(S.fluxoProc){ app.innerHTML=`<div class="row" style="margin-bottom:10px;align-items:center;gap:6px"><button class="btn sec sm" id="fpv">← Mapa da fábrica</button><b style="margin-left:4px">Fluxograma de produção</b><div class="sp" style="flex:1"></div><span class="mut noprint" style="font-size:12px">rodinha ou + − pra zoom · arraste pra andar · mouse em cima pra ver detalhes</span><button class="btn sec sm" id="fpz2">−</button><button class="btn sec sm" id="fpz1">+</button><button class="btn sec sm" id="fpz0">Ajustar</button></div><div class="card" style="position:relative;overflow:hidden;padding:6px">${fluxoProcesso()}<div id="fptip" style="display:none;position:absolute;max-width:260px;background:#fff;border:1px solid #ddd;border-radius:8px;padding:8px 10px;font-size:12px;box-shadow:0 4px 14px rgba(0,0,0,.15);pointer-events:none;z-index:5"></div></div><div class="mut" style="font-size:11px;margin-top:6px">● início/fim · ▭ etapa (verde = comercial/expedição, roxo = produção, amarelo = madeira) · △ peça parada · ◇ decisão · com zoom aparece quantas peças tem em cada etapa agora</div>`; $('#fpv').onclick=()=>{ S.fluxoProc=false; desenha(); }; fpLigar(app,d); return; }
     app.innerHTML=`<div class="row" style="margin:0 2px 10px;justify-content:space-between;align-items:center"><span class="mut">Onde estão as peças agora. Clique numa etapa pra ver as OPs.</span><button class="btn sm" id="fpb">Fluxograma de produção</button></div>
       <div class="card">${fluxoMapa(d,{attr:'data-cx',sel:S.mcx,grande:true})}</div>
       <div id="mdet" style="margin-top:14px"></div>`;
