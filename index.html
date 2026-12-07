@@ -188,19 +188,25 @@ async function iniciar(){
   try{ [B,EU] = await Promise.all([api('/api/base'),api('/api/eu')]); }catch(e){ if(e.message!=='401') telaLogin('Não consegui falar com o servidor ('+e.message+')'); return; }
   if(S.tab==='fin'&&!pode('fin')) S.tab='painel';
   if(!pode(S.tab)){ const t=MENU.flatMap(x=>x[1]).map(x=>x[0]).find(pode); S.tab=t||'nada'; }
-  document.body.classList.add('logado'); menu(); render(); intro().then(boasVindas);
+  document.body.classList.add('logado'); menu(); render(); intro().then(v=>{ if(!v) boasVindas(); });
 }
 function intro(){ return new Promise(res=>{
   let ok=false; try{ ok=!sessionStorage.getItem('intro'); sessionStorage.setItem('intro','1'); }catch(e){}
-  if(!ok||document.body.classList.contains('tv')||S.tab==='ponto') return res();
+  if(!ok||document.body.classList.contains('tv')||S.tab==='ponto') return res(false);
   const lg=document.querySelector('header .logo'), om=document.querySelector('header .omama-r'), d=document.createElement('div'); d.id='intro';
-  d.innerHTML=`<style>#intro{position:fixed;inset:0;z-index:50;background:radial-gradient(circle at 50% 40%,#b493ff,#7c55e0 70%);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;color:#fff;transition:opacity .7s,transform .7s;cursor:pointer}#intro .il{width:min(64vw,440px);height:auto;display:block;color:#fff;clip-path:inset(0 100% 0 0);animation:ilr 1.9s cubic-bezier(.65,0,.25,1) .4s forwards}#intro .ia{opacity:0;transform:translateY(8px);animation:iaf .9s ease forwards}@keyframes ilr{to{clip-path:inset(0 0 0 0)}}@keyframes iaf{to{opacity:.9;transform:none}}</style>
-    ${lg?lg.outerHTML.replace('class="logo"','class="il"'):'<b style="font-size:60px">CERNE</b>'}
+  const n0=String(EU&&EU.nome||'').trim().split(' ')[0], n=esc(n0), fem=/a$/i.test(n0)||['araci','gizele','jamillys','niria','mariane','suzane','liz','raquel','isabel'].includes(n0.toLowerCase()), o=fem?'a':'o';
+  const W=n?[`Bem-vind${o}, ${n}.`,`Bem-vind${o} de volta, ${n}.`,`Seja bem-vind${o}, ${n}.`,`Que bom te ver, ${n}.`,`Olá, ${n}. Tudo pronto pra você.`,`Oi, ${n}! Bora fazer acontecer?`,`${n}, que bom que você chegou.`]:['Bem-vindo.'];
+  let u=''; try{ u=localStorage.getItem('ivU')||''; }catch(e){} let msg=W[0]; for(let k=0;k<6;k++){ msg=W[Math.floor(Math.random()*W.length)]; if(msg!==u) break; } try{ localStorage.setItem('ivU',msg); }catch(e){}
+  const dia=new Date().toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long'});
+  d.innerHTML=`<style>#intro{position:fixed;inset:0;z-index:50;background:radial-gradient(circle at 50% 40%,#b493ff,#7c55e0 70%);display:flex;align-items:center;justify-content:center;color:#fff;transition:opacity .7s,transform .7s;cursor:pointer}#intro #ig{display:flex;flex-direction:column;align-items:center;gap:20px;transition:opacity .8s,transform .8s}#intro #iw{position:absolute;left:0;right:0;text-align:center;padding:0 20px;opacity:0;transform:scale(.95);transition:opacity .9s,transform .9s}#intro .il{width:min(64vw,440px);height:auto;display:block;color:#fff;clip-path:inset(0 100% 0 0);animation:ilr 1.9s cubic-bezier(.65,0,.25,1) .4s forwards}#intro .ia{opacity:0;transform:translateY(8px);animation:iaf .9s ease forwards}@keyframes ilr{to{clip-path:inset(0 0 0 0)}}@keyframes iaf{to{opacity:.9;transform:none}}</style>
+    <div id="ig">${lg?lg.outerHTML.replace('class="logo"','class="il"'):'<b style="font-size:60px">CERNE</b>'}
     <div class="ia" style="font-size:13px;font-weight:600;letter-spacing:.4em;animation-delay:2.2s">O CORAÇÃO DA PRODUÇÃO</div>
-    <div class="ia" style="display:flex;align-items:center;gap:7px;animation-delay:2.8s"><span style="font-size:12px;font-weight:600">by</span>${om?om.outerHTML.replace('class="omama-r"','style="height:16px;width:auto;color:#fff"'):'OMAMA'}</div>`;
+    <div class="ia" style="display:flex;align-items:center;gap:7px;animation-delay:2.8s"><span style="font-size:12px;font-weight:600">by</span>${om?om.outerHTML.replace('class="omama-r"','style="height:16px;width:auto;color:#fff"'):'OMAMA'}</div></div>
+    <div id="iw"><div style="font-size:clamp(30px,5.5vw,54px);font-weight:800;line-height:1.15">${msg}</div><div style="margin-top:14px;font-size:15px;font-weight:600;opacity:.8;letter-spacing:.05em">${esc(dia)}</div></div>`;
   document.body.appendChild(d);
-  const fim=()=>{ if(d.dataset.f) return; d.dataset.f=1; d.style.opacity=0; d.style.transform='scale(1.05)'; setTimeout(()=>{ d.remove(); res(); },700); };
-  d.onclick=fim; setTimeout(fim,5200);
+  setTimeout(()=>{ const g=d.querySelector('#ig'), w=d.querySelector('#iw'); if(!g||d.dataset.f) return; g.style.opacity=0; g.style.transform='translateY(-16px)'; w.style.opacity=1; w.style.transform='none'; },4300);
+  const fim=()=>{ if(d.dataset.f) return; d.dataset.f=1; d.style.opacity=0; d.style.transform='scale(1.05)'; setTimeout(()=>{ d.remove(); res(true); },700); };
+  d.onclick=fim; setTimeout(fim,7800);
 }); }
 function boasVindas(){
   if(!EU||!EU.nome||document.body.classList.contains('tv')||S.tab==='ponto') return; const n=esc(String(EU.nome).split(' ')[0]), d=new Date(), h=d.getHours(), w=d.getDay(), pega=L=>{ const u=ls.get('bvU'); let x=L[0]; for(let k=0;k<6;k++){ x=L[Math.floor(Math.random()*L.length)]; if(x!==u) break; } ls.set('bvU',x); return x; };
