@@ -272,9 +272,11 @@ const acao = tenta(async (o, tipo, depois) => {
   let pausa={};
   if (tipo==='pausar') { pausa=await motivoPausa(o); if(!pausa) return; }
   let cq={};
-  if (tipo==='finalizar' && o.operacao_tipo_id===9) {
-    const c=await escolher('Classe da peça no controle de qualidade', [{id:1,nome:'A',sub:'venda'},{id:2,nome:'B',sub:'venda'},{id:3,nome:'C',sub:'brinde'},{id:4,nome:'D',sub:'brinde'}]);
-    if (!c) return; cq={classe:'ABCD'[c-1]};
+  if (tipo==='finalizar' && (o.operacao_tipo_id===9||o.operacao==='Controle de qualidade'||o.nome==='Controle de qualidade')) {
+    const c=await escolher('Classe da peça no controle de qualidade', [{id:1,nome:'A',sub:'venda'},{id:2,nome:'B',sub:'venda'},{id:3,nome:'C',sub:'brinde'},{id:4,nome:'D',sub:'brinde'},{id:5,nome:'Reprovada',sub:'vai pro Defeito e vira RT'}]);
+    if (!c) return;
+    if (c===5) { registrarDefeito({op_codigo:o.codigo,item_id:o.item_id,item_nome:o.item_nome||o.item,setor_id:o.setor_id,depois}); return; }
+    cq={classe:'ABCD'[c-1]};
   }
   await api(`/api/operacoes/${o.id}/${tipo}`, {funcionario_id, ...pausa, ...cq});
   toast(cq.classe?'✓ Finalizada · classe '+cq.classe:{iniciar:'▶ Iniciada',pausar:'⏸ Pausada',finalizar:'✓ Finalizada',reabrir:'Reaberta'}[tipo]);
@@ -490,7 +492,7 @@ const abrirOp = tenta(async codigo=>{
   if($('#vinc')) $('#vinc').onclick=tenta(async()=>{ const pis=await api('/api/pedido-itens?item_id='+o.item_id);
     const id=await escolher('Para qual pedido é a OP '+codigo+'?', [{id:-1,nome:'Estoque (sem pedido)'}, ...pis.map(x=>({id:x.id,nome:'Pedido '+x.numero+' · '+(x.cliente||''),sub:'falta '+fmt(x.falta)+(x.etapa_v8?' · v.8: '+x.etapa_v8:'')}))]);
     if(id===null) return abrirOp(codigo); await api(`/api/ops/${codigo}/pedido`,{pedido_item_id:id>0?id:null}); toast(id>0?'OP vinculada ao pedido':'OP marcada como estoque'); re(); });
-  document.querySelectorAll('#modal td[data-i]').forEach(td=>{ const x=o.operacoes[+td.dataset.i]; td.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>acao(x,b.dataset.a,re)); });
+  document.querySelectorAll('#modal td[data-i]').forEach(td=>{ const x=o.operacoes[+td.dataset.i]; td.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>acao({...x,codigo:o.codigo,item_id:o.item_id,item_nome:o.item_nome},b.dataset.a,re)); });
   if($('#est')) $('#est').onchange=tenta(async e=>{ await api(`/api/ops/${codigo}/estagio`,{estagio_id:+e.target.value}); toast('Estágio alterado'); re(); });
   if($('#dfin')) $('#dfin').onclick=()=>{ const ab=o.status==='aberta';
     modal(`<h2>${ab?'Finalizar':'Corrigir a data de'} ${nomeOp(codigo)}</h2><p>${ab?'Use quando a OP acabou num dia e não foi lançada. As etapas que faltam são finalizadas sem tempo (não contam na eficiência), a OP entra no P.A. e conta na semana do dia escolhido.':'A OP passa a contar na semana do dia escolhido (entrada no P.A., relatório e horas entregues). Quem fez cada etapa não muda.'}</p>
