@@ -429,7 +429,7 @@ async function opsAbertas(DB, where = "op.status='aberta'", ...b) {
 }
 
 // ---------- usuários: login e senha (senha guardada só como hash PBKDF2), sessão por token
-const MAX_USUARIOS = 5; // além do administrador
+const MAX_USUARIOS = 10; // além do administrador
 const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
 const sha256 = async s => hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)));
 async function hashSenha(senha, salt) {
