@@ -188,8 +188,20 @@ async function iniciar(){
   try{ [B,EU] = await Promise.all([api('/api/base'),api('/api/eu')]); }catch(e){ if(e.message!=='401') telaLogin('Não consegui falar com o servidor ('+e.message+')'); return; }
   if(S.tab==='fin'&&!pode('fin')) S.tab='painel';
   if(!pode(S.tab)){ const t=MENU.flatMap(x=>x[1]).map(x=>x[0]).find(pode); S.tab=t||'nada'; }
-  document.body.classList.add('logado'); menu(); render(); boasVindas();
+  document.body.classList.add('logado'); menu(); render(); intro().then(boasVindas);
 }
+function intro(){ return new Promise(res=>{
+  let ok=false; try{ ok=!sessionStorage.getItem('intro'); sessionStorage.setItem('intro','1'); }catch(e){}
+  if(!ok||document.body.classList.contains('tv')||S.tab==='ponto') return res();
+  const lg=document.querySelector('header .logo'), om=document.querySelector('header .omama-r'), d=document.createElement('div'); d.id='intro';
+  d.innerHTML=`<style>#intro{position:fixed;inset:0;z-index:50;background:radial-gradient(circle at 50% 40%,#b493ff,#7c55e0 70%);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;color:#fff;transition:opacity .5s,transform .5s;cursor:pointer}#intro .il{width:min(64vw,440px);height:auto;display:block;color:#fff;clip-path:inset(0 100% 0 0);animation:ilr 1.1s cubic-bezier(.65,0,.25,1) .2s forwards}#intro .ia{opacity:0;transform:translateY(8px);animation:iaf .6s ease forwards}@keyframes ilr{to{clip-path:inset(0 0 0 0)}}@keyframes iaf{to{opacity:.9;transform:none}}</style>
+    ${lg?lg.outerHTML.replace('class="logo"','class="il"'):'<b style="font-size:60px">CERNE</b>'}
+    <div class="ia" style="font-size:13px;font-weight:600;letter-spacing:.4em;animation-delay:1.2s">O CORAÇÃO DA PRODUÇÃO</div>
+    <div class="ia" style="display:flex;align-items:center;gap:7px;animation-delay:1.5s"><span style="font-size:12px;font-weight:600">by</span>${om?om.outerHTML.replace('class="omama-r"','style="height:16px;width:auto;color:#fff"'):'OMAMA'}</div>`;
+  document.body.appendChild(d);
+  const fim=()=>{ if(d.dataset.f) return; d.dataset.f=1; d.style.opacity=0; d.style.transform='scale(1.05)'; setTimeout(()=>{ d.remove(); res(); },500); };
+  d.onclick=fim; setTimeout(fim,2800);
+}); }
 function boasVindas(){
   if(!EU||!EU.nome||document.body.classList.contains('tv')||S.tab==='ponto') return; const n=esc(String(EU.nome).split(' ')[0]), d=new Date(), h=d.getHours(), w=d.getDay(), pega=L=>{ const u=ls.get('bvU'); let x=L[0]; for(let k=0;k<6;k++){ x=L[Math.floor(Math.random()*L.length)]; if(x!==u) break; } ls.set('bvU',x); return x; };
   const M=[`Bom dia, ${n}! Vamos ao trabalho?`,`Bom dia, ${n}! Bora começar?`,`Bom diaaa, ${n}! Café tomado? Então bora.`,`Opa, ${n}! Bom dia! Vamos matutar?`,`Bom dia, ${n}! Que o dia renda.`,`E aí, ${n}! Bom dia! Bora ver o que tem pra hoje?`,`Bom dia, ${n}! Madeira esperando, bora?`,`Bom dia, ${n}! Torno ligado, bora junto.`,`Salve, ${n}! Bom dia e bom trabalho.`,`Bom dia, ${n}! Dia novo, peça nova.`,`Bom dia, ${n}! Vamos fazer acontecer?`,`Chegou, ${n}! Bom dia! Por onde a gente começa?`];
