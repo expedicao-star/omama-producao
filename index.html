@@ -188,7 +188,19 @@ async function iniciar(){
   try{ [B,EU] = await Promise.all([api('/api/base'),api('/api/eu')]); }catch(e){ if(e.message!=='401') telaLogin('Não consegui falar com o servidor ('+e.message+')'); return; }
   if(S.tab==='fin'&&!pode('fin')) S.tab='painel';
   if(!pode(S.tab)){ const t=MENU.flatMap(x=>x[1]).map(x=>x[0]).find(pode); S.tab=t||'nada'; }
-  document.body.classList.add('logado'); menu(); render();
+  document.body.classList.add('logado'); menu(); render(); boasVindas();
+}
+function boasVindas(){
+  if(!EU||!EU.nome||document.body.classList.contains('tv')||S.tab==='ponto') return; const n=esc(String(EU.nome).split(' ')[0]), d=new Date(), h=d.getHours(), w=d.getDay(), pega=L=>L[Math.floor(Math.random()*L.length)];
+  const saud=h<5?'Boa noite':h<12?'Bom dia':h<18?'Boa tarde':'Boa noite';
+  const F=h<5||h>=18?[`${saud}, ${n}! Ainda por aqui? Então bora matutar.`,`${saud}, ${n}! Só uma conferidinha antes de ir?`,`${saud}, ${n}! A fábrica descansa, o Cerne não.`]
+    :[`${saud}, ${n}! Vamos matutar?`,`${saud}, ${n}! Bora ver o que a fábrica aprontou?`,`${saud}, ${n}! Bora fazer esse torno girar.`,`${saud}, ${n}! Madeira esperando, bora?`,`${saud}, ${n}! O que vamos resolver hoje?`];
+  if(w===1&&h<12) F.push(`Segunda, ${n}! Semana nova, madeira nova.`); if(w===5&&h>=5&&h<18) F.push(`Sexta, ${n}! Bora fechar a semana bonito.`); if(w===6&&h>=5&&h<18) F.push(`Sábado, ${n}? Isso que é dedicação!`);
+  let b=$('#bv'); if(!b){ b=document.createElement('div'); b.id='bv'; document.body.appendChild(b); }
+  b.style.cssText='position:fixed;left:50%;top:70px;transform:translate(-50%,-20px);opacity:0;transition:all .35s ease;z-index:29;background:#fff;border:1px solid var(--line);border-left:6px solid var(--lil);border-radius:14px;padding:12px 18px;box-shadow:0 8px 30px #7c55e030;font-size:16px;font-weight:700;color:var(--txt);cursor:pointer;max-width:92vw';
+  b.innerHTML=pega(F); b.onclick=()=>{ b.style.opacity=0; setTimeout(()=>b.remove(),400); };
+  requestAnimationFrame(()=>requestAnimationFrame(()=>{ b.style.opacity=1; b.style.transform='translate(-50%,0)'; }));
+  setTimeout(()=>b.onclick(),6000);
 }
 // ===== menu lateral em grupos que abrem e fecham (igual Sensio)
 const MENU=[['Comercial',[['com','◆','Fila de pedidos'],['ped','✉','Pedidos'],['cli','☺','Clientes'],['exp','⇪','Expedição'],['com_acomp','☎','Acompanhamento cliente'],['com_est','▤','Estoque pra venda']]],['Produção',[['painel','◉','Painel'],['mapa','⇢','Mapa da fábrica'],['custo','$','Custo e output'],['fila','⚒','Setores'],['ops','▦','OPs'],['qual','★','Qualidade']]],['Estoque',[['estoque','▤','Estoque'],['ent','⇩','Entrada de madeira'],['inv','☑','Inventário'],['ins','◍','Insumos'],['defeitos','⚠','Defeitos'],['itens','◫','Itens']]],['Pessoas',[['func','☺','Funcionários'],['ponto','⏱','Relógio de ponto'],['pontoadm','◷','Ponto e banco de horas'],['assid','✓','Assiduidade']]],['Relatórios',[['rel','▮▮','Produção'],['apont','?','Apontamentos estranhos'],['efic','↗','Eficiência'],['sem','▤','Semana']]]];
