@@ -1758,7 +1758,7 @@ const app = {
 
       if (p === '/api/fila') {
         const setor = Number(q('setor_id'));
-        const r = await all(DB, `select oo.id, oo.status, oo.ordem, oo.tempo_unit_min, oo.minutos, oo.inicio_atual, t.nome operacao, t.setor_id, t.so_clique,
+        const r = await all(DB, `select oo.id, oo.status, oo.ordem, oo.tempo_unit_min, oo.minutos, oo.inicio_atual, t.nome operacao, t.setor_id, t.so_clique, oo.operacao_tipo_id, op.item_id,
             op.codigo, op.qtd, op.previsao_fim, op.motivo, i.nome item_nome, f.nome funcionario, oo.funcionario_id,
             (select pd.prioridade from pedido_item pi join pedido pd on pd.id=pi.pedido_id where pi.id=op.pedido_item_id) prioridade,
             (select pd.posicao from pedido_item pi join pedido pd on pd.id=pi.pedido_id where pi.id=op.pedido_item_id) posicao,
