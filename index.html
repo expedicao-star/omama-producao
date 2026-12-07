@@ -1031,9 +1031,9 @@ async function tQual(){
     <input id="qb" placeholder="Buscar OP, peça ou pedido" style="min-width:240px" value="${esc(S.qbusca||'')}"></div>
     <p class="mut">Cada peça da OP finalizada ganha um número (OP 5001 · peça 1 de 3) e uma classe: ${['A','B','C','D'].map(c=>clTag(c)+' '+CLC[c][1]).join(' · ')}. A classe é só registro: a peça continua no P.A.</p>
     <div id="ql" class="vazio">Carregando…</div>
-    <div class="row" style="justify-content:space-between;margin-top:18px"><h2 style="margin:0">Resumo · ${brData(de)}${de!==ate?' a '+brData(ate):''}</h2><div class="row">${['dia','semana','mes'].map(p=>`<button class="btn ${S.per===p?'':'sec'} sm" data-p="${p}">${p==='mes'?'Mês':p[0].toUpperCase()+p.slice(1)}</button>`).join('')}</div></div><div id="qr" class="vazio">Carregando…</div>`;
+    <div class="row" style="justify-content:space-between;margin-top:18px"><h2 style="margin:0">Resumo · ${brData(de)}${de!==ate?' a '+brData(ate):''}</h2><div class="row">${['dia','semana','mes'].map(p=>`<button class="btn ${S.per===p?'':'sec'} sm" data-p="${p}">${p==='mes'?'Mês':p[0].toUpperCase()+p.slice(1)}</button>`).join('')}${perNav()}</div></div><div id="qr" class="vazio">Carregando…</div>`;
   app.querySelectorAll('[data-q]').forEach(b=>b.onclick=()=>{S.qaba=b.dataset.q; tQual();});
-  app.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{S.per=b.dataset.p; tQual();});
+  app.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{S.per=b.dataset.p; S.pRef=null; tQual();}); ligaPerNav(tQual);
   const [l,r]=await Promise.all([api('/api/qualidade?dias=120'),api(`/api/qualidade/resumo?de=${de}&ate=${ate}`)]);
   const desenha=()=>{ const b=(S.qbusca||'').toLowerCase();
     const f=l.filter(o=>(S.qaba==='pend'?o.feitas<o.pecas:o.feitas>0)&&(!b||String(o.codigo).includes(b)||o.item.toLowerCase().includes(b)||String(o.pedido_numero||'').includes(b)));
@@ -1478,11 +1478,13 @@ async function tPerm(){
 }
 
 // ===== relatório de produção
-function periodo(){ const d=new Date(hojeISO()+'T12:00'), iso=x=>x.toISOString().slice(0,10);
+function perNav(){ if(S.per==='livre') return ''; const h=S.pRef||hojeISO(); return `<span class="row" style="gap:4px;margin-left:6px"><button class="btn sec sm" data-pnav="-1" title="Anterior">‹</button><input type="date" id="pref" value="${h}" max="${hojeISO()}" style="padding:3px 6px"><button class="btn sec sm" data-pnav="1" title="Próximo" ${h>=hojeISO()?'disabled':''}>›</button></span>`; }
+function ligaPerNav(fn){ const i=$('#pref'); if(!i) return; i.onchange=()=>{ if(i.value){ S.pRef=i.value>=hojeISO()?null:i.value; fn(); } }; app.querySelectorAll('[data-pnav]').forEach(b=>b.onclick=()=>{ const d=new Date((S.pRef||hojeISO())+'T12:00'), k=+b.dataset.pnav; if(S.per==='mes') d.setMonth(d.getMonth()+k,1); else d.setDate(d.getDate()+k*(S.per==='semana'?7:1)); const v=d.toISOString().slice(0,10); S.pRef=v>=hojeISO()?null:v; fn(); }); }
+function periodo(){ const hj=new Date(hojeISO()+'T12:00'), d=new Date((S.pRef||hojeISO())+'T12:00'), iso=x=>x.toISOString().slice(0,10), lim=x=>x>hj?hj:x;
   if(S.per==='livre'&&S.pde&&S.pate) return S.pde<=S.pate?[S.pde,S.pate]:[S.pate,S.pde];
   if(S.per==='dia') return [iso(d),iso(d)];
-  if(S.per==='semana'){ const s=new Date(d); s.setDate(d.getDate()-((d.getDay()+6)%7)); return [iso(s),iso(d)]; }
-  return [iso(new Date(d.getFullYear(),d.getMonth(),1,12)),iso(d)]; }
+  if(S.per==='semana'){ const s=new Date(d); s.setDate(d.getDate()-((d.getDay()+6)%7)); const f=new Date(s); f.setDate(s.getDate()+6); return [iso(s),iso(lim(f))]; }
+  return [iso(new Date(d.getFullYear(),d.getMonth(),1,12)),iso(lim(new Date(d.getFullYear(),d.getMonth()+1,0,12)))]; }
 // ===== FINANCEIRO: resumo, lançamentos (a pagar / a receber / transferência), fluxo de caixa, DRE, cadastros
 const brl = n => Number(n||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
 const FIN_TIPO = {P:['A pagar','bad'],R:['A receber','ok'],T:['Transferência','mut']};
@@ -1833,10 +1835,10 @@ function cobMensagem(c){
 async function tEfic(){
   const [de,ate]=periodo(); S.esetor=S.esetor||0;
   app.innerHTML=`<div class="row" style="justify-content:space-between"><h2 style="margin:0">Eficiência por funcionário · ${brData(de)}${de!==ate?' a '+brData(ate):''}</h2>
-    <div class="row">${['dia','semana','mes'].map(p=>`<button class="btn ${S.per===p?'':'sec'} sm" data-p="${p}">${p==='mes'?'Mês':p[0].toUpperCase()+p.slice(1)}</button>`).join('')}<label class="row" style="gap:4px;align-items:center;font-size:13px">De <input type="date" id="epde" value="${de}" max="${hojeISO()}"></label><label class="row" style="gap:4px;align-items:center;font-size:13px">até <input type="date" id="epate" value="${ate}" max="${hojeISO()}"></label></div></div>
+    <div class="row">${['dia','semana','mes'].map(p=>`<button class="btn ${S.per===p?'':'sec'} sm" data-p="${p}">${p==='mes'?'Mês':p[0].toUpperCase()+p.slice(1)}</button>`).join('')}${perNav()}<label class="row" style="gap:4px;align-items:center;font-size:13px">De <input type="date" id="epde" value="${de}" max="${hojeISO()}"></label><label class="row" style="gap:4px;align-items:center;font-size:13px">até <input type="date" id="epate" value="${ate}" max="${hojeISO()}"></label></div></div>
     <div class="grid" style="margin:10px 0">${[{id:0,nome:'Todos'},...B.setores.filter(x=>x.nome!=='Retrabalho'&&x.producao!==0)].map(x=>`<div class="chip ${S.esetor===x.id?'on':''}" data-s="${x.id}">${esc(x.nome)}</div>`).join('')}</div>
     <p class="mut">Eficiência = <b>tempo padrão da planilha ÷ tempo real</b> (do Iniciar ao Finalizar, sem as pausas), a mesma conta do relatório de Produção. Cada peça é comparada com o tempo dela, então peça grande e peça pequena valem o mesmo. 100% = fez no tempo da planilha; acima = mais rápido. <b>Medidas</b> = etapas com tempo cronometrado ÷ etapas que a pessoa finalizou (etapa fechada sem Iniciar fica fora da conta). <b>Peças/dia</b> = peças trabalhadas ÷ dias em que a pessoa finalizou alguma etapa (só informação, não entra na eficiência). Verde ≥ 100% · amarelo 80–99% · vermelho &lt; 80%.</p><div id="ef" class="vazio">Carregando…</div>`;
-  app.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{S.per=b.dataset.p; tEfic();});
+  app.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{S.per=b.dataset.p; S.pRef=null; tEfic();}); ligaPerNav(tEfic);
   ['#epde','#epate'].forEach(id=>$(id).onchange=()=>{ if(!$('#epde').value||!$('#epate').value) return; S.per='livre'; S.pde=$('#epde').value; S.pate=$('#epate').value; tEfic(); });
   app.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{S.esetor=+b.dataset.s; tEfic();});
   const segs=[]; { const d=new Date(ate+'T12:00'); d.setDate(d.getDate()-((d.getDay()+6)%7)); for(let k=7;k>=0;k--){ const x=new Date(d); x.setDate(d.getDate()-7*k); segs.push(x.toISOString().slice(0,10)); } }
@@ -1881,9 +1883,9 @@ const editarMetas=tenta(async(g0)=>{
 async function tRel(){
   const [de,ate]=periodo();
   app.innerHTML=`<div class="row" style="justify-content:space-between"><h2 style="margin:0">Produção · ${brData(de)}${de!==ate?' a '+brData(ate):''}</h2>
-    <div class="row">${['dia','semana','mes'].map(p=>`<button class="btn ${S.per===p?'':'sec'} sm" data-p="${p}">${p==='mes'?'Mês':p[0].toUpperCase()+p.slice(1)}</button>`).join('')}</div></div>
+    <div class="row">${['dia','semana','mes'].map(p=>`<button class="btn ${S.per===p?'':'sec'} sm" data-p="${p}">${p==='mes'?'Mês':p[0].toUpperCase()+p.slice(1)}</button>`).join('')}${perNav()}</div></div>
     <div id="rl" class="vazio">Carregando…</div>`;
-  app.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{S.per=b.dataset.p; tRel();});
+  app.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{S.per=b.dataset.p; S.pRef=null; tRel();}); ligaPerNav(tRel);
   const r=await api(`/api/relatorio?de=${de}&ate=${ate}`);
   const cor=p=>p>=100?'ok':p>=80?'midc':'bad', corHex={ok:'#2f9e5b',midc:'#d49a1f',bad:'#d33a3a'};
   const soma=(L,f)=>L.reduce((a,x)=>a+(+f(x)||0),0), P=r.porPessoa||[], F=r.finalizadas||[];
@@ -2050,9 +2052,9 @@ async function tDefeitos(){
   const [de,ate]=periodo();
   app.innerHTML=`<div class="row" style="justify-content:space-between"><h2 style="margin:0">Estoque de defeito</h2><button class="btn" id="nd">+ Registrar defeito</button></div>
     <p class="mut">Peça com defeito entra no depósito Defeito. Daqui ela pode ir pro conserto com um RT (continua no Defeito até o RT finalizar e aí volta pro P.A. Manaus sozinha), ser recuperada (volta pro P.A. Manaus) ou ser descartada (perda).</p><div id="dl" class="vazio">Carregando…</div>
-    <div class="row" style="justify-content:space-between;margin-top:18px"><h2 style="margin:0">Resumo · ${brData(de)}${de!==ate?' a '+brData(ate):''}</h2><div class="row">${['dia','semana','mes'].map(p=>`<button class="btn ${S.per===p?'':'sec'} sm" data-p="${p}">${p==='mes'?'Mês':p[0].toUpperCase()+p.slice(1)}</button>`).join('')}</div></div><div id="dr" class="vazio">Carregando…</div>`;
+    <div class="row" style="justify-content:space-between;margin-top:18px"><h2 style="margin:0">Resumo · ${brData(de)}${de!==ate?' a '+brData(ate):''}</h2><div class="row">${['dia','semana','mes'].map(p=>`<button class="btn ${S.per===p?'':'sec'} sm" data-p="${p}">${p==='mes'?'Mês':p[0].toUpperCase()+p.slice(1)}</button>`).join('')}${perNav()}</div></div><div id="dr" class="vazio">Carregando…</div>`;
   $('#nd').onclick=()=>registrarDefeito({});
-  app.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{S.per=b.dataset.p; tDefeitos();});
+  app.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{S.per=b.dataset.p; S.pRef=null; tDefeitos();}); ligaPerNav(tDefeitos);
   const [l,r,h]=await Promise.all([api('/api/defeitos'),api(`/api/defeitos/resumo?de=${de}&ate=${ate}`),api(`/api/defeitos?situacao=todos&de=${de}&ate=${ate}`)]);
   const porItem={}; l.forEach(d=>{ (porItem[d.item_id]=porItem[d.item_id]||{item:d.item,codigo:d.codigo,qtd:0,regs:[]}); porItem[d.item_id].qtd+=d.qtd; porItem[d.item_id].regs.push(d); });
   const its=Object.values(porItem).sort((a,b)=>b.qtd-a.qtd);
