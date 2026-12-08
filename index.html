@@ -276,7 +276,8 @@ const acao = tenta(async (o, tipo, depois) => {
       toast('✓ Finalizada (tempo estimado)'); depois(); return;
     }
   }
-  if (tipo==='reabrir' && !confirm('Reabrir essa operação?')) return;
+  let reab={};
+  if (tipo==='reabrir') { const k=await escolher('Por que vai reabrir?', [{id:1,nome:'Retoque',sub:'voltou do Controle de qualidade'},{id:2,nome:'Finalizou por engano'},{id:3,nome:'Defeito encontrado'},{id:4,nome:'Outro',sub:'escrever o motivo'}]); if(!k) return; let mt=['','Retoque pedido no Controle de qualidade','Finalizou por engano','Defeito encontrado'][k]; if(k===4){ mt=(prompt('Qual o motivo?')||'').trim(); if(!mt) return; } reab={motivo:mt}; }
   let pausa={};
   if (tipo==='pausar') { pausa=await motivoPausa(o); if(!pausa) return; }
   let cq={};
@@ -286,7 +287,7 @@ const acao = tenta(async (o, tipo, depois) => {
     if (c===5) { registrarDefeito({op_codigo:o.codigo,item_id:o.item_id,item_nome:o.item_nome||o.item,setor_id:o.setor_id,depois}); return; }
     cq={classe:'ABCD'[c-1]};
   }
-  await api(`/api/operacoes/${o.id}/${tipo}`, {funcionario_id, ...pausa, ...cq});
+  await api(`/api/operacoes/${o.id}/${tipo}`, {funcionario_id, ...pausa, ...cq, ...reab});
   toast(cq.classe?'✓ Finalizada · classe '+cq.classe:{iniciar:'▶ Iniciada',pausar:'⏸ Pausada',finalizar:'✓ Finalizada',reabrir:'Reaberta'}[tipo]);
   depois();
 });
