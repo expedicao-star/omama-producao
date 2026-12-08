@@ -2467,6 +2467,11 @@ function ptVerBatida(b, pessoa, depois){
     <div class="row" style="margin-top:12px">${b.anulado?'':'<input id="pao" placeholder="Motivo para anular (ex.: bateu duas vezes)" style="flex:1;min-width:220px"><button class="btn bad" id="pan">Anular batida</button>'}<button class="btn sec" id="pvt">Voltar</button></div>`);
   $('#pvt').onclick=()=>modal('');
   if(b.foto) api('/api/ponto/foto/'+b.id).then(r=>{ if($('#pfo')) $('#pfo').innerHTML=r.foto?`<img src="${r.foto}" style="max-width:100%;border-radius:12px">`:'Sem foto.'; }).catch(()=>{});
+  if(!b.anulado){ // corrigir o tipo (ex.: a 'volta do almoço' era a saída de quem não almoçou)
+    const ops=['','Entrada','Saída almoço','Volta almoço','Saída','Saída sem almoço','Entrada extra','Saída extra'];
+    $('#pvt').insertAdjacentHTML('beforebegin',`<select id="ptm" title="Corrigir o tipo da batida">${ops.map(o=>`<option value="${o}" ${o===(b.tipo_manual||'')?'selected':''}>${o?'Tipo: '+o:'Tipo: automático'}</option>`).join('')}</select><button class="btn sec" id="ptmok">Corrigir tipo</button>`);
+    $('#ptmok').onclick=tenta(async()=>{ await api(`/api/ponto/${b.id}/tipo`,{tipo:$('#ptm').value||null}); toast('Tipo corrigido'); modal(''); depois(); });
+  }
   if(!b.anulado) $('#pan').onclick=tenta(async()=>{ await api(`/api/ponto/${b.id}/anular`,{obs:$('#pao').value.trim()}); toast('Batida anulada'); modal(''); depois(); });
 }
 function ptAjuste(p, data, depois){
@@ -2559,7 +2564,7 @@ function ptFolha(p, d, cfg){
     }
     if(!v.length) return `<tr class="${cinza?'fpc':''}"><td class="fpd">${dia}</td><td colspan="6">${esc(cinza)}</td><td></td><td></td></tr>`;
     const n=Math.min(x.trabalhado,x.previsto||x.trabalhado); if(!x.hoje) normais+=n;
-    const obs=[x.feriado?'Feriado':'', prTxt, x.sem_saida_alm?'Sem saída almoço':'', x.incompleto?'Falta batida':'', v.some(b=>b.origem==='ajuste')?'Ajuste':''].filter(Boolean).join(' · ');
+    const obs=[x.feriado?'Feriado':'', prTxt, x.sem_almoco?'Sem almoço':'', x.sem_saida_alm?'Sem saída almoço':'', x.incompleto?'Falta batida':'', v.some(b=>b.origem==='ajuste')?'Ajuste':''].filter(Boolean).join(' · ');
     const col={'Entrada':0,'Saída almoço':1,'Volta almoço':2,'Saída':3}, cel=['','','','',''], ex=[];
     v.forEach(b=>{ const k=col[b.tipo]; if(k!==undefined&&!cel[k]) cel[k]=b.hora; else ex.push(b.hora); });
     const c=i=>i<4?cel[i]:(ex[i-4]||'');
