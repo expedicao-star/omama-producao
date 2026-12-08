@@ -221,6 +221,7 @@ const rotuloBatida = (i, livre) => livre ? (i % 2 ? 'Saída' : 'Entrada') : ROTU
 // a partir de (almoço + 50 min) é volta do almoço, mesmo sem ter batido a saída (esqueceu) — assim a volta nunca vira "saída almoço".
 // Sem jornada com almoço (ponto livre, folga) continua pela ordem.
 const ALM_SAIDA_ATE = 25, ALM_VOLTA_DE = 50; // minutos depois da hora do almoço: saída até 11:25; volta a partir de 11:50
+const ALM_VOLTA_ATE = 120; // 08/12: sem batida no almoço, a 2ª batida depois de almoço+2h (13:00) é SAÍDA (desconta o almoço), não volta
 const ABRE = new Set(['Entrada', 'Volta almoço', 'Entrada extra']);
 // tipo corrigido pelo admin (ponto.tipo_manual) ganha do automático; 'Saída sem almoço' = Saída e não desconta almoço (08/12)
 const TIPO_MANUAL = ['Entrada', 'Saída almoço', 'Volta almoço', 'Saída', 'Saída sem almoço', 'Entrada extra', 'Saída extra'];
@@ -235,7 +236,7 @@ function tiposDia(mins, j, livre, forc) {
     let t;
     if (F(i)) { t = F(i); est = EST_DE[t] || est; }
     else if (est === 'fora') { t = 'Entrada'; est = 'manha'; }
-    else if (est === 'manha') { if (m >= sai) { t = 'Saída'; est = 'fim'; } else if (m >= sa + ALM_VOLTA_DE) { t = 'Volta almoço'; est = 'tarde'; } else { t = 'Saída almoço'; est = 'almoco'; } }
+    else if (est === 'manha') { if (m >= sai || m >= sa + ALM_VOLTA_ATE) { t = 'Saída'; est = 'fim'; } else if (m >= sa + ALM_VOLTA_DE) { t = 'Volta almoço'; est = 'tarde'; } else { t = 'Saída almoço'; est = 'almoco'; } }
     else if (est === 'almoco') { t = 'Volta almoço'; est = 'tarde'; }
     else if (est === 'tarde') { t = 'Saída'; est = 'fim'; }
     else { t = tipos[tipos.length - 1] === 'Entrada extra' ? 'Saída extra' : 'Entrada extra'; }
