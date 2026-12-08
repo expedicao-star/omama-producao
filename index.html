@@ -524,6 +524,7 @@ const novoPedido = tenta(async()=>{
   $('#mx').onclick=()=>modal('');
   $('#ok').onclick=tenta(async()=>{ const n=$('#pn').value.trim(); if(!n) return toast('Coloque o número',1); await api('/api/pedidos',{numero:n,cliente:$('#pc').value.trim(),prazo:$('#pp').value||null}); toast('Pedido '+n+' criado'); abrirPedido(n); });
 });
+const histPedido=p=>(p.historico&&p.historico.length)?`<details style="margin-top:14px"><summary class="btn sec sm" style="display:inline-block">Histórico do pedido (${p.historico.length})</summary><div class="card" style="margin-top:8px;max-height:45vh;overflow:auto">${p.historico.map(h=>`<div style="padding:6px 0;border-bottom:1px solid var(--line)"><span class="mut" style="font-size:12px">${brHora(h.data)}${h.usuario_nome?' · <b>'+esc(h.usuario_nome)+'</b>':''}</span><div>${esc(h.texto)}</div></div>`).join('')}</div></details>`:'<p class="mut" style="margin-top:14px;font-size:12px">Histórico do pedido: nenhuma alteração registrada ainda (o registro começou em 08/12/2026).</p>';
 const abrirPedido = tenta(async numero=>{
   const p=await api('/api/pedidos/'+encodeURIComponent(numero)); const d=diasAte(p.prazo);
   const opsDe = id => p.ops.filter(o=>o.pedido_item_id===id);
@@ -542,7 +543,7 @@ const abrirPedido = tenta(async numero=>{
     $('#fv').onclick=()=>abrirPedido(numero); galeria($('#fts'),{pedido_item_id:x.id}); });
   if($('#pzip')) $('#pzip').onclick=()=>zipPedido(p);
   if($('#ptp')) $('#ptp').onchange=tenta(async()=>{ await api('/api/pedidos/'+encodeURIComponent(numero)+'/tipo',{tipo:$('#ptp').value}); toast('Tipo do pedido: '+$('#ptp').selectedOptions[0].text); });
-  blocoClientePedido(p);
+  blocoClientePedido(p); $('#modal>div').insertAdjacentHTML('beforeend',histPedido(p));
   if(pode('fin')) api('/api/fin/pedido/'+encodeURIComponent(numero)).then(f=>{ const el=$('#pfin'); if(!el) return;
     el.innerHTML=`<h2>Financeiro do pedido</h2><div class="card">${f.lancs.length?`<div class="row" style="gap:18px;margin-bottom:6px"><span>Total <b>${brl(f.total)}</b></span><span class="ok">Recebido <b>${brl(f.pago)}</b></span><span>Em aberto <b>${brl(f.aberto)}</b></span>${f.vencido?`<span class="bad">Vencido <b>${brl(f.vencido)}</b></span>`:''}</div>
       <table>${f.lancs.map(l=>`<tr><td>${brData(l.vencimento)}</td><td>${esc(l.descricao)}${l.nf?' · NF '+esc(l.nf):''}</td><td class="n">${brl(l.valor)}</td><td>${l.status==='quitado'?'<span class="tag t-produzindo">Recebido</span>':l.vencido?'<span class="tag" style="background:var(--bad);color:#fff">Vencido</span>':'<span class="tag t-pausado">Em aberto</span>'}</td></tr>`).join('')}</table>`:'<span class="mut">Nenhum lançamento ligado a este pedido. No lançamento a receber, preencha "Pedido (nº)" pra ligar (os do Sensio com "Pedido N" na descrição já ligam sozinhos).</span>'}</div>`; }).catch(()=>{});
@@ -2037,7 +2038,7 @@ const abrirExp=tenta(async numero=>{
     <h2>Envios</h2><div class="card">${p.envios.map(e=>`<div style="padding:4px 0"><button class="btn ${e.fotos?'sec':'mid'} sm" data-fe="${e.id}" style="float:right" title="Foto da coleta / envio">📷 ${e.fotos||'foto da coleta'}</button><b>${brData(e.data)}</b> · ${esc(e.itens||'')}<br><span class="mut">${[e.transportadora,e.nf?'NF '+e.nf:'',e.volumes?e.volumes+' volume(s)':'',e.obs].filter(Boolean).map(esc).join(' · ')}</span></div>`).join('')||'<span class="mut">Nenhum envio ainda.</span>'}</div>`);
   $('#mx').onclick=()=>{ modal(''); render(); };
   $('#modal').querySelectorAll('[data-c][data-i]').forEach(b=>b.onclick=tenta(async()=>{ await api(`/api/pedido-itens/${b.dataset.i}/exp`,{[b.dataset.c]:+b.dataset.v}); re(); }));
-  ligaEtapas($('#modal'),re,p.numero);
+  ligaEtapas($('#modal'),re,p.numero); $('#modal>div').insertAdjacentHTML('beforeend',histPedido(p));
   $('#modal').querySelectorAll('[data-fe]').forEach(b=>b.onclick=()=>{ const e=p.envios.find(x=>x.id===+b.dataset.fe);
     modal(`<div class="row" style="justify-content:space-between"><div><h2 style="margin:0">Fotos do envio · Pedido ${esc(p.numero)}</h2><div class="mut">${brData(e.data)}${e.transportadora?' · '+esc(e.transportadora):''} · ${esc(e.itens||'')}</div></div><button class="btn sec sm" id="fv">Voltar</button></div><br><div class="card" id="fts">Carregando…</div>`);
     $('#fv').onclick=re; galeria($('#fts'),{envio_id:e.id}); });
