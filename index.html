@@ -194,9 +194,9 @@ async function iniciar(){
   if(!ls.get('token')) return telaLogin();
   try{ [B,EU] = await Promise.all([api('/api/base'),api('/api/eu')]); }catch(e){ if(e.message!=='401') telaLogin('Não consegui falar com o servidor ('+e.message+')'); return; }
   if(S.tab==='fin'&&!pode('fin')) S.tab='painel';
-  try{ if(!sessionStorage.getItem('intro')){ const ini=EU.admin?'painel':pode('fila')?'fila':pode('com')?'com':null; if(ini&&pode(ini)) S.tab=ini; } }catch(e){}
+  try{ if(!sessionStorage.getItem('intro')){ const ini=EU.admin?'hoje':pode('fila')?'fila':pode('com')?'com':null; if(ini&&pode(ini)) S.tab=ini; } }catch(e){}
   if(!pode(S.tab)){ const t=MENU.flatMap(x=>x[1]).map(x=>x[0]).find(pode); S.tab=t||'nada'; }
-  document.body.classList.add('logado'); menu(); render(); intro().then(v=>{ if(!v) boasVindas(); });
+  document.body.classList.add('logado'); menu(); render(); intro().then(v=>{ if(!v) boasVindas(); }); iniciarAvisos();
 }
 function intro(){ return new Promise(res=>{
   let ok=false; try{ ok=!sessionStorage.getItem('intro'); sessionStorage.setItem('intro','1'); }catch(e){}
@@ -230,11 +230,11 @@ function boasVindas(){
   setTimeout(()=>b.onclick(),6000);
 }
 // ===== menu lateral em grupos que abrem e fecham (igual Sensio)
-const MENU=[['Comercial',[['com','◆','Fila de pedidos'],['ped','✉','Pedidos'],['cli','☺','Clientes'],['exp','⇪','Expedição'],['com_acomp','☎','Acompanhamento cliente'],['com_est','▤','Estoque pra venda']]],['Produção',[['painel','◉','Painel'],['mapa','⇢','Mapa da fábrica'],['custo','$','Custo e output'],['fila','⚒','Setores'],['ops','▦','OPs'],['qual','★','Qualidade']]],['Estoque',[['estoque','▤','Estoque'],['ent','⇩','Entrada de madeira'],['mp','▣','Madeira (MP)'],['inv','☑','Inventário'],['ins','◍','Insumos'],['defeitos','⚠','Defeitos'],['itens','◫','Itens']]],['Pessoas',[['func','☺','Funcionários'],['ponto','⏱','Relógio de ponto'],['pontoadm','◷','Ponto e banco de horas'],['assid','✓','Assiduidade']]],['Relatórios',[['rel','▮▮','Produção'],['apont','?','Apontamentos estranhos'],['efic','↗','Eficiência'],['sem','▤','Semana']]]];
+const MENU=[['Comercial',[['com','◆','Fila de pedidos'],['ped','✉','Pedidos'],['cli','☺','Clientes'],['exp','⇪','Expedição'],['com_acomp','☎','Acompanhamento cliente'],['com_est','▤','Estoque pra venda']]],['Produção',[['hoje','☀','Hoje'],['painel','◉','Painel'],['mapa','⇢','Mapa da fábrica'],['custo','$','Custo e output'],['fila','⚒','Setores'],['ops','▦','OPs'],['qual','★','Qualidade']]],['Estoque',[['estoque','▤','Estoque'],['ent','⇩','Entrada de madeira'],['mp','▣','Madeira (MP)'],['inv','☑','Inventário'],['ins','◍','Insumos'],['defeitos','⚠','Defeitos'],['itens','◫','Itens']]],['Pessoas',[['func','☺','Funcionários'],['ponto','⏱','Relógio de ponto'],['pontoadm','◷','Ponto e banco de horas'],['assid','✓','Assiduidade']]],['Relatórios',[['rel','▮▮','Produção'],['apont','?','Apontamentos estranhos'],['efic','↗','Eficiência'],['sem','▤','Semana']]]];
 const MENU_FIN=[['Financeiro',[['resumo','◉','Resumo'],['cob','☎','Cobrança'],['lanc','☰','Lançamentos'],['fluxo','↗','Fluxo de caixa'],['dre','▤','DRE'],['conc','⇆','Conciliação'],['cad','◫','Contas e categorias']]]];
-const MENU_PERM=[['Comercial',[['com','◆','Fila de pedidos (mudar ordem e prazo), acompanhamento e estoque pra venda'],['ped','✉','Pedidos e clientes'],['exp','⇪','Expedição']]],...MENU.slice(1).map(([g,its])=>[g,its.filter(x=>!['mapa','apont','custo','mp'].includes(x[0])).map(x=>x[0]==='ponto'?['ponto','⏱','Relógio de ponto (tablet de bater ponto)']:x[0]==='pontoadm'?['pontoadm','◷','Ponto e banco de horas (ver batidas, fotos, espelho, liberar saída, configurar)']:x)]),['Financeiro',[['fin','$','Financeiro (tudo)']]]];
+const MENU_PERM=[['Comercial',[['com','◆','Fila de pedidos (mudar ordem e prazo), acompanhamento e estoque pra venda'],['ped','✉','Pedidos e clientes'],['exp','⇪','Expedição']]],...MENU.slice(1).map(([g,its])=>[g,its.filter(x=>!['mapa','apont','custo','mp','hoje'].includes(x[0])).map(x=>x[0]==='ponto'?['ponto','⏱','Relógio de ponto (tablet de bater ponto)']:x[0]==='pontoadm'?['pontoadm','◷','Ponto e banco de horas (ver batidas, fotos, espelho, liberar saída, configurar)']:x)]),['Financeiro',[['fin','$','Financeiro (tudo)']]]];
 let fechados=[]; try{ fechados=JSON.parse(ls.get('menuFechado')||'[]'); }catch(e){}
-const pode=t=>!!EU&&(['ponto','pontoadm'].includes(t)?!!(EU.admin||(EU.permissoes||[]).includes(t)):((/^com_/.test(t)&&(t='com'),t==='mapa'&&(t='painel'),t==='apont'&&(t='rel'),t==='custo'&&(t='rel'),t==='cli'&&(t='ped'),t==='ins'&&(t='estoque'),t==='mp'&&(t='estoque'),EU.admin||(['usu','perm'].includes(t)?false:(EU.permissoes||[]).includes(t)))));
+const pode=t=>!!EU&&(['ponto','pontoadm'].includes(t)?!!(EU.admin||(EU.permissoes||[]).includes(t)):((/^com_/.test(t)&&(t='com'),t==='mapa'&&(t='painel'),t==='apont'&&(t='rel'),t==='custo'&&(t='rel'),t==='cli'&&(t='ped'),t==='ins'&&(t='estoque'),t==='mp'&&(t='estoque'),t==='hoje'&&(t='painel'),EU.admin||(['usu','perm'].includes(t)?false:(EU.permissoes||[]).includes(t)))));
 function menu(){
   if(S.tab==='fin') S.tab='painel'; // financeiro fica no Sensio (30/11/2026)
   const fin=false; document.body.classList.toggle('fin',fin); if(fin&&!S.fsub) S.fsub=ls.get('fsub')||'resumo';
@@ -257,7 +257,7 @@ function menu(){
 }
 $('#hamb').onclick=()=>document.body.classList.toggle('menu');
 $('#sideBg').onclick=()=>document.body.classList.remove('menu');
-function render(){ if(!B) return; modal(''); if(!pode(S.tab)){ app.innerHTML='<div class="card vazio">Você ainda não tem acesso a nenhuma tela. Peça ao administrador para liberar em Permissões.</div>'; return; } ({perm:tPerm, painel:()=>tPainel(document.body.classList.contains('tv')), pcp:tPcp, ent:tEntrada, sem:tSemana, usu:tUsuarios, fila:tFila, ops:tOps, ped:tComercial, exp:tExped, itens:tItens, estoque:tEstoque, inv:tInvent, defeitos:tDefeitos, func:tFuncionarios, assid:tAssid, rel:tRel, efic:tEfic, qual:tQual, fin:tFin, cli:tClientes, ins:tInsumos, mapa:tMapa, apont:tApont, custo:tCusto, mp:tMP, ponto:tPonto, pontoadm:tPontoAdm, com:tFilaPed, com_acomp:tComercial, com_est:tComercial})[S.tab](); }
+function render(){ if(!B) return; modal(''); if(!pode(S.tab)){ app.innerHTML='<div class="card vazio">Você ainda não tem acesso a nenhuma tela. Peça ao administrador para liberar em Permissões.</div>'; return; } ({perm:tPerm, painel:()=>tPainel(document.body.classList.contains('tv')), pcp:tPcp, ent:tEntrada, sem:tSemana, usu:tUsuarios, fila:tFila, ops:tOps, ped:tComercial, exp:tExped, itens:tItens, estoque:tEstoque, inv:tInvent, defeitos:tDefeitos, func:tFuncionarios, assid:tAssid, rel:tRel, efic:tEfic, qual:tQual, fin:tFin, cli:tClientes, ins:tInsumos, mapa:tMapa, apont:tApont, custo:tCusto, mp:tMP, hoje:tHoje, ponto:tPonto, pontoadm:tPontoAdm, com:tFilaPed, com_acomp:tComercial, com_est:tComercial})[S.tab](); }
 setInterval(()=>{ $('#relogio').textContent=new Date().toLocaleString('pt-BR',{weekday:'short',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}); document.querySelectorAll('[data-tempo]').forEach(el=>{ const o=JSON.parse(el.dataset.tempo); el.textContent=dur(decorrido(o)); }); }, 15000);
 
 // ===== ações de operação (usadas na fila e na OP)
@@ -1263,6 +1263,42 @@ const zipPedido=tenta(async p=>{
 });
 
 // ===== entrada de madeira
+function avisos(d){ if(!d) return; S.hojeD=d;
+  const L=[d.atrasados.length&&[`${d.atrasados.length} pedido${d.atrasados.length>1?'s':''} atrasado${d.atrasados.length>1?'s':''}`,'bad'],d.paradas.length&&[`${d.paradas.length} OP${d.paradas.length>1?'s':''} parada${d.paradas.length>1?'s':''} há mais de 3 dias`,'bad'],
+    d.cq.length&&[`${d.cq.length} peça${d.cq.length>1?'s':''} esperando Controle de qualidade`,'midc'],d.vencendo.length&&[`${d.vencendo.length} pedido${d.vencendo.length>1?'s':''} vencendo em 7 dias`,'midc'],
+    d.embaladas.length&&[`${d.embaladas.length} pedido${d.embaladas.length>1?'s':''} com peça embalada pra enviar`,'ok'],d.defeito&&[`${fmt(d.defeito)} peça${d.defeito>1?'s':''} no Defeito`,'midc']].filter(Boolean);
+  let b=$('#sino'); if(!b){ b=document.createElement('button'); b.id='sino'; b.title='Avisos'; b.style.cssText='background:none;border:0;color:#fff;font-size:19px;cursor:pointer;position:relative;padding:0 8px;line-height:1'; $('#relogio').before(b); }
+  const urg=L.filter(x=>x[1]==='bad').length;
+  b.innerHTML=`🔔${L.length?`<span style="position:absolute;top:-6px;right:0;background:${urg?'#d33a3a':'#d49a1f'};color:#fff;border-radius:10px;font-size:11px;font-weight:800;padding:1px 5px">${L.length}</span>`:''}`;
+  b.onclick=()=>modal(`<div class="row" style="justify-content:space-between"><h2 style="margin:0">Avisos</h2><button class="btn sec sm" id="mx">Fechar</button></div>${L.length?L.map(([t,c])=>`<div class="card" style="margin-top:8px;border-left:6px solid ${c==='bad'?'#d33a3a':c==='ok'?'#2f9e5b':'#d49a1f'};font-weight:700">${t}</div>`).join(''):'<div class="card vazio" style="margin-top:8px">Nada pedindo atenção agora.</div>'}<br><button class="btn" id="ahj">Abrir a tela Hoje</button>`)||(($('#mx').onclick=()=>modal('')),($('#ahj').onclick=()=>{ modal(''); S.tab='hoje'; menu(); render(); }));
+}
+function iniciarAvisos(){ if(!pode('hoje')) return; const f=()=>api('/api/hoje').then(avisos).catch(()=>{}); f(); clearInterval(S.avT); S.avT=setInterval(f,180000); }
+async function tHoje(){
+  app.innerHTML=`<div class="row" style="justify-content:space-between"><h2 style="margin:0">Hoje · ${new Date().toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long'})}</h2><span class="mut" style="font-size:12px">atualiza sozinho a cada minuto</span></div><div id="hj" class="vazio">Carregando…</div>`;
+  const d=await api('/api/hoje'); avisos(d); if(S.tab!=='hoje') return;
+  const caixa=(t,v,s,c)=>`<div class="card" style="padding:10px 14px;margin:0"><div class="mut" style="font-size:12px">${t}</div><div style="font-size:28px;font-weight:800;line-height:1.2${c?';color:'+c:''}">${v}</div><div class="mut" style="font-size:12px">${s}</div></div>`;
+  const dias=s=>{ const n=diasAte(s); return n<0?`${-n} dia${n<-1?'s':''} atrasado`:n===0?'vence hoje':`em ${n} dia${n>1?'s':''}`; };
+  const lin=(t,s,attr)=>`<div ${attr||''} style="display:flex;gap:10px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line);cursor:pointer"><div style="flex:1;min-width:0">${t}</div><span class="mut" style="font-size:12px;text-align:right;white-space:nowrap">${s}</span></div>`;
+  const bloco=(tit,cor,L,vz)=>`<div class="card" style="margin:0;border-top:4px solid ${cor}"><div class="row" style="justify-content:space-between"><b>${tit}</b><span class="mut">${L.length}</span></div>${L.length?L.slice(0,12).join('')+(L.length>12?`<div class="mut" style="padding:6px 0">+ ${L.length-12}</div>`:''):`<div class="mut" style="padding:8px 0">${vz}</div>`}</div>`;
+  const op=o=>`<b>${esc(o.item)}</b><div class="mut" style="font-size:12px">${nomeOp(o.codigo)} · ${esc(o.etapa)}${o.pedido?' · Pedido '+esc(o.pedido):''}${o.funcionario?' · '+esc(o.funcionario):''}</div>`;
+  $('#hj').className='';
+  $('#hj').innerHTML=`<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:10px 0">
+      ${caixa('Pedidos atrasados',d.atrasados.length,`${d.atrasados.reduce((s,x)=>s+x.faltam,0)} peças faltando`,d.atrasados.length?'#d33a3a':'#2f9e5b')}
+      ${caixa('Vencem em 7 dias',d.vencendo.length,'pedidos',d.vencendo.length?'#d49a1f':null)}
+      ${caixa('Produzindo agora',d.produzindo.length,`de ${d.abertas} OPs abertas`,'#2f9e5b')}
+      ${caixa('Finalizadas hoje',fmt(d.finalizadas.q),`${d.finalizadas.n} OPs · entraram no P.A.`)}</div>
+    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:10px">
+      ${bloco('Pedidos atrasados','#d33a3a',d.atrasados.map(x=>lin(`<b>${esc(x.numero)}</b> · ${esc(x.cliente||'')}`,`${x.faltam} pç · ${dias(x.prazo)}`,`data-ped="${esc(x.numero)}"`)),'Nenhum pedido atrasado.')}
+      ${bloco('Vencem nesta semana','#d49a1f',d.vencendo.map(x=>lin(`<b>${esc(x.numero)}</b> · ${esc(x.cliente||'')}`,`${x.faltam} pç · ${dias(x.prazo)}`,`data-ped="${esc(x.numero)}"`)),'Nada vencendo nos próximos 7 dias.')}
+      ${bloco('Prontos pra enviar','#2f9e5b',d.embaladas.map(x=>lin(`<b>${esc(x.numero)}</b> · ${esc(x.cliente||'')}`,`${fmt(x.n)} embalada${x.n>1?'s':''}`,`data-exp="${esc(x.numero)}"`)),'Nada embalado esperando envio.')}
+      ${bloco('Esperando Controle de qualidade','#2f6fd1',d.cq.map(o=>lin(op(o),'',`data-op="${o.codigo}"`)),'Nenhuma peça esperando.')}
+      ${bloco('Paradas há mais de 3 dias','#d33a3a',d.paradas.map(o=>lin(op(o),o.ult?brData(o.ult):'',`data-op="${o.codigo}"`)),'Nenhuma OP parada.')}
+      ${bloco('Produzindo agora','#2f9e5b',d.produzindo.map(o=>lin(op(o),'',`data-op="${o.codigo}"`)),'Ninguém produzindo agora.')}</div>`;
+  $('#hj').querySelectorAll('[data-ped]').forEach(x=>x.onclick=()=>abrirPedido(x.dataset.ped));
+  $('#hj').querySelectorAll('[data-exp]').forEach(x=>x.onclick=()=>abrirExp(x.dataset.exp));
+  $('#hj').querySelectorAll('[data-op]').forEach(x=>x.onclick=()=>abrirOp(+x.dataset.op));
+  clearTimeout(S.hjT); S.hjT=setTimeout(()=>{ if(S.tab==='hoje'&&!$('#modal').innerHTML) tHoje(); },60000);
+}
 async function tMP(){
   app.innerHTML=`<div class="row" style="justify-content:space-between"><h2 style="margin:0">Madeira por bloco (MP)</h2><input id="mpq" placeholder="Buscar MP, madeira, lote, NF" value="${esc(S.mpq||'')}" style="min-width:240px"></div><div id="mpl" class="vazio">Carregando…</div>`;
   const r=await api('/api/mp'), st={patio:['No Pátio','ok'],uso:['Em uso','midc'],consumido:['Consumido','mut']};
