@@ -207,6 +207,7 @@ const PONTO_DDL = ["create table if not exists ponto (id integer primary key, fu
   "update funcionario set ponto_livre=0 where id in (21, 22) and not exists (select 1 from migracao where nome='escala_foguistas')",
   "insert or ignore into migracao values('escala_foguistas')",
   // 04/12: quem tem banco de horas não leva atraso/falta automático — chegar depois só desconta do banco
+  "alter table ponto add column tipo_manual text",
   "delete from presenca where auto=1 and funcionario_id in (select id from funcionario where banco_horas=1)"];
 // reconhecimento facial: descritor de 128 números (face-api no tablet); o servidor confere a distância com os rostos cadastrados
 const USA_PONTO = "(f.pin_hash is not null or exists (select 1 from ponto_rosto r where r.funcionario_id=f.id))";
@@ -221,13 +222,19 @@ const rotuloBatida = (i, livre) => livre ? (i % 2 ? 'Saída' : 'Entrada') : ROTU
 // Sem jornada com almoço (ponto livre, folga) continua pela ordem.
 const ALM_SAIDA_ATE = 25, ALM_VOLTA_DE = 50; // minutos depois da hora do almoço: saída até 11:25; volta a partir de 11:50
 const ABRE = new Set(['Entrada', 'Volta almoço', 'Entrada extra']);
-function tiposDia(mins, j, livre) {
-  if (j && j.entrada && j.saida && !j.saida_almoco && !livre) { const t = mins.map((_, i) => i < 2 ? (i ? 'Saída' : 'Entrada') : (i % 2 ? 'Saída extra' : 'Entrada extra')); return { tipos: t, aberto: mins.length % 2 === 1 }; } // jornada sem almoço (escala)
-  if (livre || !j || !j.entrada || !j.saida_almoco || !j.saida) { const t = mins.map((_, i) => rotuloBatida(i, livre)); return { tipos: t, aberto: mins.length % 2 === 1 }; }
+// tipo corrigido pelo admin (ponto.tipo_manual) ganha do automático; 'Saída sem almoço' = Saída e não desconta almoço (08/12)
+const TIPO_MANUAL = ['Entrada', 'Saída almoço', 'Volta almoço', 'Saída', 'Saída sem almoço', 'Entrada extra', 'Saída extra'];
+const EST_DE = { 'Entrada': 'manha', 'Saída almoço': 'almoco', 'Volta almoço': 'tarde', 'Saída': 'fim', 'Entrada extra': 'fim', 'Saída extra': 'fim' };
+function tiposDia(mins, j, livre, forc) {
+  const F = i => forc && forc[i] ? (forc[i] === 'Saída sem almoço' ? 'Saída' : forc[i]) : null;
+  const fim = t => ({ tipos: t, aberto: !!t.length && ABRE.has(t[t.length - 1]) });
+  if (j && j.entrada && j.saida && !j.saida_almoco && !livre) return fim(mins.map((_, i) => F(i) || (i < 2 ? (i ? 'Saída' : 'Entrada') : (i % 2 ? 'Saída extra' : 'Entrada extra')))); // jornada sem almoço (escala)
+  if (livre || !j || !j.entrada || !j.saida_almoco || !j.saida) return fim(mins.map((_, i) => F(i) || rotuloBatida(i, livre)));
   const sa = hm(j.saida_almoco), sai = hm(j.saida), tipos = []; let est = 'fora';
-  for (const m of mins) {
+  for (const [i, m] of mins.entries()) {
     let t;
-    if (est === 'fora') { t = 'Entrada'; est = 'manha'; }
+    if (F(i)) { t = F(i); est = EST_DE[t] || est; }
+    else if (est === 'fora') { t = 'Entrada'; est = 'manha'; }
     else if (est === 'manha') { if (m >= sai) { t = 'Saída'; est = 'fim'; } else if (m >= sa + ALM_VOLTA_DE) { t = 'Volta almoço'; est = 'tarde'; } else { t = 'Saída almoço'; est = 'almoco'; } }
     else if (est === 'almoco') { t = 'Volta almoço'; est = 'tarde'; }
     else if (est === 'tarde') { t = 'Saída'; est = 'fim'; }
@@ -254,12 +261,12 @@ const fimJ = j => hm(j.saida) + (hm(j.saida) <= hm(j.entrada) ? 1440 : 0); // sa
 const jornadaMin = j => j && j.entrada && j.saida ? fimJ(j) - hm(j.entrada) - (j.saida_almoco && j.volta_almoco ? hm(j.volta_almoco) - hm(j.saida_almoco) : 0) : 0;
 const ABONA = ['atestado', 'folga', 'falta_justificada'];
 // conta de um dia: bat = minutos do dia (Manaus) das batidas válidas, em ordem
-function calcPonto(bat, jor, status, feriado, tol, ehHoje) {
-  const T = tiposDia(bat, jor, false); let trab = 0, ab = null, semSaidaAlm = false;
+function calcPonto(bat, jor, status, feriado, tol, ehHoje, forc) {
+  const T = tiposDia(bat, jor, false, forc), semAlmoco = !!(forc && forc.includes('Saída sem almoço')); let trab = 0, ab = null, semSaidaAlm = false;
   bat.forEach((m, i) => { const t = T.tipos[i];
     if (ABRE.has(t)) { if (ab !== null && t === 'Volta almoço') { semSaidaAlm = true; const sa = hm(jor.saida_almoco); if (sa > ab) trab += Math.min(sa, m) - ab; } ab = m; } // esqueceu a saída do almoço: conta como saiu na hora do almoço
     else if (ab !== null) { trab += m - ab;
-      if (jor && jor.saida_almoco && jor.volta_almoco && T.tipos[i] === 'Saída' && !T.tipos.some(x => x === 'Saída almoço' || x === 'Volta almoço')) { // não bateu nada no almoço: desconta o almoço da jornada
+      if (!semAlmoco && jor && jor.saida_almoco && jor.volta_almoco && T.tipos[i] === 'Saída' && !T.tipos.some(x => x === 'Saída almoço' || x === 'Volta almoço')) { // não bateu nada no almoço: desconta o almoço da jornada
         const desc = Math.max(0, Math.min(m, hm(jor.volta_almoco)) - Math.max(ab, hm(jor.saida_almoco))); if (desc) { trab -= desc; semSaidaAlm = true; } }
       ab = null; } });
   const aberto = ab !== null;
@@ -270,7 +277,7 @@ function calcPonto(bat, jor, status, feriado, tol, ehHoje) {
   const atraso = util && bat.length ? Math.max(0, Math.round(bat[0] - hm(jor.entrada))) : 0;
   const saiuCedo = util && bat.length >= 2 && !aberto ? Math.max(0, Math.round(fimJ(jor) - bat[bat.length - 1])) : 0;
   if (status === 'atraso_justificado' && saldo < 0) { saldo = Math.min(0, saldo + atraso + saiuCedo); if (Math.abs(saldo) <= tol) saldo = 0; } // atraso com declaração não desconta
-  return { trabalhado: Math.round(trab), previsto, saldo: Math.round(saldo), atraso, saiu_cedo: saiuCedo, aberto, incompleto: aberto && !ehHoje, util, sem_saida_alm: semSaidaAlm };
+  return { trabalhado: Math.round(trab), previsto, saldo: Math.round(saldo), atraso, saiu_cedo: saiuCedo, aberto, incompleto: aberto && !ehHoje, util, sem_saida_alm: semSaidaAlm, sem_almoco: semAlmoco };
 }
 async function pontoBase(DB) {
   const [J, P, F, L, BH, JF, ES] = await Promise.all([all(DB, 'select * from ponto_jornada'), all(DB, 'select k, v from ponto_param'), all(DB, 'select data from feriado').catch(() => []), all(DB, 'select id from funcionario where ponto_livre=1').catch(() => []), all(DB, 'select id from funcionario where banco_horas=1').catch(() => []), all(DB, 'select * from ponto_jornada_func').catch(() => []), all(DB, 'select * from ponto_escala').catch(() => [])]);
@@ -288,7 +295,7 @@ async function pontoDias(DB, de, ate, fids) {
   const b = await pontoBase(DB), hoje = hojeManaus(), lim = ate < hoje ? ate : hoje;
   const filtro = fids ? ` and funcionario_id in (${fids.map(Number).join(',')})` : '';
   const [bats, pres] = await Promise.all([
-    all(DB, `select p.id, p.funcionario_id, p.data, p.hora, p.origem, p.obs, p.anulado, p.anulado_obs, p.usuario_nome, (select 1 from ponto_foto f where f.ponto_id=p.id) foto from ponto p where p.data between ? and ?${filtro} order by p.hora`, de, ate),
+    all(DB, `select p.id, p.funcionario_id, p.data, p.hora, p.origem, p.obs, p.tipo_manual, p.anulado, p.anulado_obs, p.usuario_nome, (select 1 from ponto_foto f where f.ponto_id=p.id) foto from ponto p where p.data between ? and ?${filtro} order by p.hora`, de, ate),
     all(DB, `select funcionario_id, data, status, minutos, obs, auto from presenca where data between ? and ? and status is not null${filtro}`, de, ate)]);
   const porP = new Map(); for (const x of bats) { const k = x.funcionario_id + '|' + x.data; (porP.get(k) || porP.set(k, []).get(k)).push(x); }
   const prP = new Map(pres.map(x => [x.funcionario_id + '|' + x.data, x]));
@@ -296,10 +303,10 @@ async function pontoDias(DB, de, ate, fids) {
     const bs = porP.get(fid + '|' + d) || [], val = bs.filter(x => !x.anulado), pr = prP.get(fid + '|' + d) || null;
     const antes = d < b.inicio || d > lim;
     const c = antes ? { trabalhado: 0, previsto: 0, saldo: 0, atraso: 0, saiu_cedo: 0, aberto: false, incompleto: false, util: false }
-      : calcPonto(val.map(x => minTurno(x.hora, x.data)), b.livre.has(fid) ? null : b.jorDe(fid, dowDe(d), d), pr && pr.status, b.fer.has(d) && !b.esc[fid], b.tol, d === hoje);
+      : calcPonto(val.map(x => minTurno(x.hora, x.data)), b.livre.has(fid) ? null : b.jorDe(fid, dowDe(d), d), pr && pr.status, b.fer.has(d) && !b.esc[fid], b.tol, d === hoje, val.map(x => x.tipo_manual));
     if (b.livre.has(fid)) c.saldo = 0; // livre: só conta as horas, não tem banco
-    const TT = tiposDia(val.map(x => minTurno(x.hora, x.data)), b.livre.has(fid) ? null : b.jorDe(fid, dowDe(d), d), b.livre.has(fid));
-    let i = 0; const batidas = bs.map(x => ({ id: x.id, hora: hhmm(minManaus(x.hora)), tipo: x.anulado ? 'anulada' : TT.tipos[i++], origem: x.origem, obs: x.obs, anulado: x.anulado, anulado_obs: x.anulado_obs, foto: !!x.foto, por: x.usuario_nome }));
+    const TT = tiposDia(val.map(x => minTurno(x.hora, x.data)), b.livre.has(fid) ? null : b.jorDe(fid, dowDe(d), d), b.livre.has(fid), val.map(x => x.tipo_manual));
+    let i = 0; const batidas = bs.map(x => ({ id: x.id, hora: hhmm(minManaus(x.hora)), tipo: x.anulado ? 'anulada' : TT.tipos[i++], tipo_manual: x.tipo_manual || null, origem: x.origem, obs: x.obs, anulado: x.anulado, anulado_obs: x.anulado_obs, foto: !!x.foto, por: x.usuario_nome }));
     return { data: d, dow: dowDe(d), livre: b.livre.has(fid), escala: !!b.esc[fid], feriado: b.fer.has(d), fora_periodo: antes, hoje: d === hoje, batidas, presenca: pr, ...c };
   } };
 }
@@ -340,9 +347,9 @@ async function fecharPonto(DB) {
 }
 // quem está "dentro" agora (bateu entrada e não bateu saída)
 async function pontoDentro(DB) { // devolve [{funcionario_id, n}] com n ímpar = dentro (pelos tipos da batida, não pela quantidade)
-  const hoje = hojeManaus(), [rs, b] = await Promise.all([all(DB, "select funcionario_id, hora from ponto where data=? and anulado=0 order by hora", hoje), pontoBase(DB)]);
-  const por = {}; for (const r of rs) (por[r.funcionario_id] = por[r.funcionario_id] || []).push(minManaus(r.hora));
-  return Object.entries(por).map(([id, ms]) => ({ funcionario_id: Number(id), n: tiposDia(ms, b.livre.has(Number(id)) ? null : b.jorDe(Number(id), dowDe(hoje), hoje), b.livre.has(Number(id))).aberto ? 1 : 0 }));
+  const hoje = hojeManaus(), [rs, b] = await Promise.all([all(DB, "select funcionario_id, hora, tipo_manual from ponto where data=? and anulado=0 order by hora", hoje), pontoBase(DB)]);
+  const por = {}, fz = {}; for (const r of rs) { (por[r.funcionario_id] = por[r.funcionario_id] || []).push(minManaus(r.hora)); (fz[r.funcionario_id] = fz[r.funcionario_id] || []).push(r.tipo_manual); }
+  return Object.entries(por).map(([id, ms]) => ({ funcionario_id: Number(id), n: tiposDia(ms, b.livre.has(Number(id)) ? null : b.jorDe(Number(id), dowDe(hoje), hoje), b.livre.has(Number(id)), fz[id]).aberto ? 1 : 0 }));
 }
 // clientes e dados fiscais (v21): criados sozinhos na primeira chamada; alter ignora se já existe
 let basePronta = false;
@@ -942,10 +949,10 @@ const app = {
       }
       if (p === '/api/ponto/quadro') {
         const [fs, bs, b] = await Promise.all([all(DB, 'select f.id, f.nome, f.setor_id, s.nome setor, f.pin_hash is not null tem_pin, (select count(*) from ponto_rosto r where r.funcionario_id=f.id) rostos, coalesce(f.ponto_livre,0) livre, coalesce(f.noturno,0) noturno from funcionario f left join setor s on s.id=f.setor_id where f.ativo=1 order by f.nome'),
-          all(DB, 'select funcionario_id, data, hora from ponto where data>=? and anulado=0 order by hora', dIso(new Date(Date.parse(hojeManaus() + 'T12:00:00Z') - 864e5))), pontoBase(DB)]);
+          all(DB, 'select funcionario_id, data, hora, tipo_manual from ponto where data>=? and anulado=0 order by hora', dIso(new Date(Date.parse(hojeManaus() + 'T12:00:00Z') - 864e5))), pontoBase(DB)]);
         const hoje0 = hojeManaus(), ontem0 = dIso(new Date(Date.parse(hoje0 + 'T12:00:00Z') - 864e5)), relog = minManaus(agora());
         return json(req, { hoje: hoje0, trava: b.trava, pessoas: fs.map(f => { const dt = f.noturno && relog < NOITE_ATE ? ontem0 : hoje0, bx = bs.filter(x => x.funcionario_id === f.id && x.data === dt), h = bx.map(x => hhmm(minManaus(x.hora)));
-          const jj = f.livre ? null : b.jorDe(f.id, dowDe(dt), dt), ms = bx.map(x => minTurno(x.hora, dt)), nw = minTurno(agora(), dt), T = tiposDia(ms, jj, f.livre), T2 = tiposDia([...ms, Math.max(nw, ms[ms.length - 1] || 0)], jj, f.livre);
+          const jj = f.livre ? null : b.jorDe(f.id, dowDe(dt), dt), ms = bx.map(x => minTurno(x.hora, dt)), nw = minTurno(agora(), dt), fz = bx.map(x => x.tipo_manual), T = tiposDia(ms, jj, f.livre, fz), T2 = tiposDia([...ms, Math.max(nw, ms[ms.length - 1] || 0)], jj, f.livre, fz);
           return { ...f, tem_pin: !!f.tem_pin, tem_rosto: f.rostos > 0, batidas: h, tipos: T.tipos, dentro: T.aberto, proxima: T2.tipos[T2.tipos.length - 1] }; }) });
       }
       if (p === '/api/ponto/fora') { // quem não pode iniciar etapa (trava ligada): usa o ponto e não está dentro
@@ -971,10 +978,10 @@ const app = {
           if (await pinHash(f.id, String(body.pin || '')) !== f.pin_hash) return json(req, { erro: 'PIN errado' }, 400);
         }
         const hoje = f.noturno && minManaus(agora()) < NOITE_ATE ? dIso(new Date(Date.parse(hojeManaus() + 'T12:00:00Z') - 864e5)) : hojeManaus(); // turno da noite: de madrugada ainda é o turno de ontem
-        const ant = await all(DB, 'select hora from ponto where funcionario_id=? and data=? and anulado=0 order by hora', f.id, hoje);
+        const ant = await all(DB, 'select hora, tipo_manual from ponto where funcionario_id=? and data=? and anulado=0 order by hora', f.id, hoje);
         if (ant.length && minDesde(ant[ant.length - 1].hora) < 2) return json(req, { erro: 'Você acabou de bater o ponto (' + hhmm(minManaus(ant[ant.length - 1].hora)) + ')' }, 400);
         const now = agora(), bB = await pontoBase(DB), jB = f.ponto_livre ? null : bB.jorDe(f.id, dowDe(hoje), hoje), antMin = ant.map(x => minTurno(x.hora, hoje)), nowMin = minTurno(now, hoje);
-        const TA = tiposDia(antMin, jB, f.ponto_livre), TB = tiposDia([...antMin, nowMin], jB, f.ponto_livre), tipo = TB.tipos[TB.tipos.length - 1];
+        const TA = tiposDia(antMin, jB, f.ponto_livre, ant.map(x => x.tipo_manual)), TB = tiposDia([...antMin, nowMin], jB, f.ponto_livre, ant.map(x => x.tipo_manual)), tipo = TB.tipos[TB.tipos.length - 1];
         // janela do almoço: saída só até almoço+25; volta só a partir de almoço+50 (no meio não deixa bater)
         if (jB && jB.saida_almoco && jB.saida && !bB.fer.has(hoje)) { const sa = hm(jB.saida_almoco), ate = sa + ALM_SAIDA_ATE, vol = sa + ALM_VOLTA_DE;
           if (tipo === 'Saída almoço' && nowMin > ate) return json(req, { erro: `Fora do horário do almoço. A saída do almoço é até ${hhmm(ate)}; a volta, a partir de ${hhmm(vol)}.`, bloqueado: true, tipo: 'Volta almoço', a_partir: hhmm(vol), msg: `A saída do almoço é até ${hhmm(ate)}. A volta do almoço só a partir das ${hhmm(vol)}.` }, 400);
@@ -1119,12 +1126,12 @@ const app = {
       }
       if (p === '/api/ponto/fotos') { // conferir as fotos das batidas do mês (as imagens vêm uma a uma por /foto/:id)
         const mes = /^\d{4}-\d{2}$/.test(q('mes') || '') ? q('mes') : hojeManaus().slice(0, 7), fid = Number(q('funcionario_id')) || null;
-        const rs = await all(DB, `select p.id, p.funcionario_id, f.nome, coalesce(f.ponto_livre,0) livre, p.data, p.hora, p.origem, p.obs, p.anulado, p.anulado_obs, p.usuario_nome,
+        const rs = await all(DB, `select p.id, p.funcionario_id, f.nome, coalesce(f.ponto_livre,0) livre, p.data, p.hora, p.origem, p.obs, p.tipo_manual, p.anulado, p.anulado_obs, p.usuario_nome,
             exists (select 1 from ponto_foto x where x.ponto_id=p.id) tem_foto from ponto p join funcionario f on f.id=p.funcionario_id
           where p.data between ? and ?${fid ? ' and p.funcionario_id=' + fid : ''} order by p.data desc, f.nome, p.hora`, mes + '-01', mes + '-31');
         const out = [], bF = await pontoBase(DB), grp = {};
         for (const r of [...rs].sort((a, b) => a.hora < b.hora ? -1 : 1)) { if (r.anulado) { r.tipo = 'anulada'; continue; } (grp[r.funcionario_id + '|' + r.data] = grp[r.funcionario_id + '|' + r.data] || []).push(r); }
-        for (const g of Object.values(grp)) { const r0 = g[0], T = tiposDia(g.map(x => minTurno(x.hora, x.data)), r0.livre ? null : bF.jorDe(r0.funcionario_id, dowDe(r0.data), r0.data), r0.livre); g.forEach((x, i) => x.tipo = T.tipos[i]); }
+        for (const g of Object.values(grp)) { const r0 = g[0], T = tiposDia(g.map(x => minTurno(x.hora, x.data)), r0.livre ? null : bF.jorDe(r0.funcionario_id, dowDe(r0.data), r0.data), r0.livre, g.map(x => x.tipo_manual)); g.forEach((x, i) => x.tipo = T.tipos[i]); }
         for (const r of rs) out.push({ id: r.id, funcionario_id: r.funcionario_id, nome: r.nome, data: r.data, hora: hhmm(minManaus(r.hora)), tipo: r.tipo, origem: r.origem, obs: r.obs, anulado: r.anulado, anulado_obs: r.anulado_obs, por: r.usuario_nome, foto: !!r.tem_foto });
         return json(req, out);
       }
@@ -1142,6 +1149,14 @@ const app = {
         const dTurno = f.noturno && hm(h) < NOITE_ATE ? dIso(new Date(Date.parse(d + 'T12:00:00Z') - 864e5)) : d; // turno da noite: madrugada vai pro turno do dia anterior
         await DB.prepare("insert into ponto(funcionario_id, data, hora, origem, obs, usuario_nome) values(?,?,?,'ajuste',?,?)").bind(f.id, dTurno, utc, String(body.obs).trim(), usuario.nome || usuario.login).run();
         await assidPeloPonto(DB, dTurno, dTurno, f.id);
+        return json(req, { ok: true });
+      }
+      if ((m = p.match(/^\/api\/ponto\/(\d+)\/tipo$/)) && req.method === 'POST') { // corrigir o tipo da batida (ex.: a "volta do almoço" era a saída)
+        const r = await one(DB, 'select * from ponto where id=?', Number(m[1])), t = body.tipo ? String(body.tipo) : null;
+        if (!r || r.anulado) return json(req, { erro: 'Batida não encontrada' }, 400);
+        if (t && !TIPO_MANUAL.includes(t)) return json(req, { erro: 'Tipo inválido' }, 400);
+        await DB.prepare('update ponto set tipo_manual=?, obs=? where id=?').bind(t, [r.obs, t ? 'tipo corrigido para "' + t + '" por ' + (usuario.nome || usuario.login) : null].filter(Boolean).join(' · ') || null, r.id).run();
+        await assidPeloPonto(DB, r.data, r.data, r.funcionario_id);
         return json(req, { ok: true });
       }
       if ((m = p.match(/^\/api\/ponto\/(\d+)\/anular$/)) && req.method === 'POST') {
