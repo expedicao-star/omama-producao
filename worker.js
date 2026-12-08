@@ -324,8 +324,8 @@ async function assidPeloPonto(DB, de, ate, fid) {
       let status = null, min = null, obs = null;
       if (ehHj) { if (x.util && x.atraso > P.base.tol) { const v = x.batidas.filter(b => !b.anulado); status = 'atraso'; min = x.atraso; obs = 'Ponto: chegou ' + v[0].hora; } }
       else if (x.util && !x.batidas.some(b => !b.anulado)) { status = 'falta_injustificada'; obs = 'Ponto: sem batida no dia'; }
-      else if (x.util && x.atraso + x.saiu_cedo > P.base.tol) { status = 'atraso'; min = x.atraso + x.saiu_cedo;
-        const v = x.batidas.filter(b => !b.anulado); obs = 'Ponto: ' + [x.atraso ? 'chegou ' + v[0].hora : '', x.saiu_cedo ? 'saiu ' + v[v.length - 1].hora : ''].filter(Boolean).join(', '); }
+      else if (x.util && x.atraso + (x.sem_almoco && x.trabalhado >= x.previsto ? 0 : x.saiu_cedo) > P.base.tol) { const sc = x.sem_almoco && x.trabalhado >= x.previsto ? 0 : x.saiu_cedo; status = 'atraso'; min = x.atraso + sc; // 08/12: sem almoço e cumpriu as horas = não saiu cedo
+        const v = x.batidas.filter(b => !b.anulado); obs = 'Ponto: ' + [x.atraso ? 'chegou ' + v[0].hora : '', sc ? 'saiu ' + v[v.length - 1].hora : ''].filter(Boolean).join(', '); }
       if (status) st.push(DB.prepare(`insert into presenca(data, funcionario_id, falta, status, minutos, obs, auto) values(?,?,?,?,?,?,1)
         on conflict(data, funcionario_id) do update set falta=excluded.falta, status=excluded.status, minutos=excluded.minutos, obs=excluded.obs where presenca.auto=1`).bind(ds, pe.id, status.startsWith('falta') ? 1 : 0, status, min, obs));
       else if (x.presenca && x.presenca.auto) st.push(DB.prepare('delete from presenca where data=? and funcionario_id=? and auto=1').bind(ds, pe.id));
