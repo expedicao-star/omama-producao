@@ -38,6 +38,7 @@ body.logado #side{display:block}body.menu #side{transform:none}
 @media(min-width:1000px){body.logado #side{transform:none;box-shadow:none}body.logado main{margin-left:240px}#sideBg{display:none!important}body.logado #hamb{display:none}}
 .t-blue{background:#e1eefb;color:#2d6aa3}
 input[type=checkbox]{accent-color:var(--amb)}
+@media(max-width:700px){.flc{grid-template-columns:auto auto 1fr!important;gap:8px!important}.flc .flinfo{grid-column:1/-1;order:5}.flc .flpz{justify-content:flex-end}.flc .flar{flex-direction:row!important;gap:4px!important}.flc .fleb{min-width:118px!important;white-space:normal!important}}
 @media(max-width:600px){main{padding:10px}td,th{padding:6px 5px;font-size:13px}.card{padding:10px}.modal{padding:10px 4px}.modal>div{padding:12px}}
 @media(max-width:600px){header .sub:not(.troca){display:none} header .sub.troca{font-size:11px;letter-spacing:.1em;padding-left:8px}}
 table.quadro td{vertical-align:top}table.quadro th{background:#5b4636;color:#fff;font-size:12px;position:sticky;top:0}
@@ -790,18 +791,18 @@ async function tFilaPed(){
   let ordem=naFila.map(p=>p.numero); const P=Object.fromEntries(d.pedidos.map(p=>[p.numero,p]));
   const situ=(p,prev)=>{ const pz=p.prazo_comercial; if(!pz) return ['mut','sem prazo',null]; const k=difUteis(pz,prev,F); return k>0?['bad','atrasa '+k+' dia'+(k>1?'s':''),k]:k>=-3?['midc','no limite',k]:['ok','no prazo',k]; };
   const barra=p=>{ const t=ETQ.reduce((s,[e])=>s+(p.cont[e]||0),0)||1; return `<div style="display:flex;height:12px;border-radius:6px;overflow:hidden;background:var(--card2);min-width:140px">${ETQ.map(([e,c,n])=>p.cont[e]?`<div title="${p.cont[e]} ${n}" style="width:${p.cont[e]/t*100}%;background:${c}"></div>`:'').join('')}</div>`; };
-  const etapasTxt=p=>{ const L=ETQ.slice(0,5).filter(([e])=>p.etapas&&p.etapas[e]).map(([e,c,n])=>`<div style="display:flex;gap:6px;align-items:flex-start;font-size:12px;margin-top:3px"><i style="width:9px;height:9px;border-radius:3px;background:${c};display:inline-block;margin-top:3px;flex:none"></i><b style="white-space:nowrap;min-width:150px">${e}</b><span style="white-space:pre-line">${esc(p.etapas[e])}</span></div>`);
+  const etapasTxt=p=>{ const L=ETQ.slice(0,5).filter(([e])=>p.etapas&&p.etapas[e]).map(([e,c,n])=>`<div style="display:flex;gap:6px;align-items:flex-start;font-size:12px;margin-top:3px"><i style="width:9px;height:9px;border-radius:3px;background:${c};display:inline-block;margin-top:3px;flex:none"></i><b class="fleb" style="white-space:nowrap;min-width:150px">${e}</b><span style="white-space:pre-line">${esc(p.etapas[e])}</span></div>`);
     return L.length?L.join(''):'<div class="mut" style="font-size:12px;margin-top:3px">sem peças cadastradas</div>'; };
   const pecasTxt=p=>ETQ.filter(([e])=>p.cont[e]).map(([e,c,n])=>`<span style="display:inline-flex;align-items:center;gap:4px;margin-right:10px"><i style="width:9px;height:9px;border-radius:3px;background:${c};display:inline-block"></i>${p.cont[e]} ${n}</span>`).join('');
   const desenha=()=>{
     
     app.innerHTML=topo()+`<p class="mut" style="margin:0 2px 8px">A fábrica faz de cima pra baixo.${podeMexer?' Mude a ordem com ↑ ↓ ou arrastando. Clique no prazo comercial pra mudar.':''}</p>
-      <div id="fl">${ordem.map((n,i)=>{ const p=P[n]; return `<div class="card fcard" draggable="${podeMexer}" data-n="${esc(n)}" style="display:grid;grid-template-columns:${podeMexer?'54px ':''}34px 1fr 190px;gap:10px;align-items:center;margin-bottom:6px;padding:10px 12px">
-        ${podeMexer?`<div style="display:flex;flex-direction:column;gap:2px"><button class="btn sec sm" data-up="${i}" ${i?'':'disabled'} style="padding:2px 8px">↑</button><button class="btn sec sm" data-dn="${i}" ${i<ordem.length-1?'':'disabled'} style="padding:2px 8px">↓</button></div>`:''}
+      <div id="fl">${ordem.map((n,i)=>{ const p=P[n]; return `<div class="card fcard flc" draggable="${podeMexer}" data-n="${esc(n)}" style="display:grid;grid-template-columns:${podeMexer?'54px ':''}34px 1fr 190px;gap:10px;align-items:center;margin-bottom:6px;padding:10px 12px">
+        ${podeMexer?`<div class="flar" style="display:flex;flex-direction:column;gap:2px"><button class="btn sec sm" data-up="${i}" ${i?'':'disabled'} style="padding:2px 8px">↑</button><button class="btn sec sm" data-dn="${i}" ${i<ordem.length-1?'':'disabled'} style="padding:2px 8px">↓</button></div>`:''}
         <div style="font-size:22px;font-weight:800;color:var(--amb)">${i+1}</div>
-        <div style="min-width:0"><div><span class="link" data-ab="${esc(n)}"><b>${esc(n)}</b></span> · ${esc(p.cliente||'')} ${p.pos_venda?'<span class="tag" style="background:#d8c6f2">pós-venda</span>':''}${p.sem_madeira?' <span class="tag" style="background:#cfc8dc">sem madeira</span>':''}</div>
+        <div class="flinfo" style="min-width:0"><div><span class="link" data-ab="${esc(n)}"><b>${esc(n)}</b></span> · ${esc(p.cliente||'')} ${p.pos_venda?'<span class="tag" style="background:#d8c6f2">pós-venda</span>':''}${p.sem_madeira?' <span class="tag" style="background:#cfc8dc">sem madeira</span>':''}</div>
           <div style="margin-top:5px">${barra(p)}</div>${etapasTxt(p)}</div>
-        <div style="display:flex;gap:18px;text-align:center">
+        <div class="flpz" style="display:flex;gap:18px;text-align:center">
           <div><div class="mut" style="font-size:11px">PADRÃO</div><div style="font-size:17px;font-weight:700;color:var(--mut)">${ddmm(p.prazo_padrao)||'–'}</div></div>
           <div ${podeMexer?`data-pz="${esc(n)}" title="Mudar o prazo comercial" style="cursor:pointer"`:''}><div class="mut" style="font-size:11px">COMERCIAL</div>${p.prazo_combinado?`<div style="font-size:17px;font-weight:800;color:var(--amb)">${ddmm(p.prazo_combinado)}${podeMexer?' ✎':''}</div>`:podeMexer?'<div class="btn sec sm" style="margin-top:2px">+ definir</div>':'<div style="font-size:17px;color:var(--mut)">–</div>'}</div></div>
 </div>`; }).join('')||'<div class="card vazio">Nenhum pedido em produção</div>'}</div>
