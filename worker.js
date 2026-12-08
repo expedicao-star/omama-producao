@@ -455,6 +455,7 @@ const loginOk = l => /^[a-z0-9._-]{3,30}$/.test(l);
 const TELAS = ['painel', 'fila', 'ops', 'ped', 'exp', 'pcp', 'estoque', 'ent', 'inv', 'defeitos', 'itens', 'func', 'assid', 'rel', 'efic', 'qual', 'sem', 'fin', 'com', 'ponto', 'pontoadm'];
 const PERM = [
   [/^\/api\/mp/, null, ['estoque', 'ent']],
+  [/^\/api\/hoje/, null, ['painel', 'fila', 'ops', 'com', 'ped', 'exp']],
   [/^\/api\/ponto\/fora/, null, ['ponto', 'fila', 'assid', 'ops']], [/^\/api\/ponto\/(bater|quadro|rostos|voz$)/, null, ['ponto']], [/^\/api\/ponto/, null, ['pontoadm']], // ponto só pra quem foi liberado (01/12)
   [/^\/api\/presenca/, null, ['assid', 'sem']], [/^\/api\/relatorio/, null, ['rel', 'sem']], [/^\/api\/eficiencia/, null, ['efic', 'rel', 'painel']], [/^\/api\/metas/, 'POST', ['efic']], [/^\/api\/semana/, null, ['sem']], [/^\/api\/painel/, null, ['painel', 'sem']], [/^\/api\/mapa/, null, ['painel', 'ops', 'fila', 'sem']],
   [/^\/api\/operacoes\/\d+\/(tempo|revisado)$/, 'POST', ['ops']], [/^\/api\/apontamentos-estranhos/, null, ['rel', 'ops', 'sem']], [/^\/api\/custos\/param/, 'POST', ['admin']], [/^\/api\/custos/, null, ['rel', 'sem', 'painel']], [/^\/api\/operacoes\//, 'POST', ['fila', 'ops']], [/^\/api\/ops/, 'POST', ['ops', 'ped', 'pcp']],
@@ -1808,6 +1809,21 @@ const app = {
         }
         for (let i = 0; i < st.length; i += 50) await DB.batch(st.slice(i, i + 50));
         return json(req, { ok: true, lote: lcod, codigos });
+      }
+      // ---------- tela Hoje e avisos: o que importa agora, numa chamada só
+      if (p === '/api/hoje' && req.method === 'GET') {
+        const hj = hojeManaus(), ini = hj + ' 04:00:00', limite = new Date(Date.now() - 3 * 864e5).toISOString().slice(0, 19).replace('T', ' ');
+        const [peds, ops, fin, defe, emb] = await Promise.all([
+          all(DB, `select p.numero, p.cliente, p.prazo, p.tipo, p.status, (select coalesce(sum(qtd - enviada), 0) from pedido_item where pedido_id = p.id) faltam from pedido p where p.status in ('Em produção', 'Pronto / embalagem') and p.prazo is not null and p.prazo <= date(?, '+7 days') order by p.prazo`, hj),
+          all(DB, `select o.codigo, o.qtd, i.nome item, o.pedido, t.nome etapa, t.espera, oo.status, oo.operacao_tipo_id, f.nome funcionario, (select max(e.data) from op_evento e where e.op_id = o.id) ult
+            from op o join item i on i.id = o.item_id join op_operacao oo on oo.id = (select x.id from op_operacao x where x.op_id = o.id and x.status <> 'finalizado' order by x.ordem limit 1)
+            join operacao_tipo t on t.id = oo.operacao_tipo_id left join funcionario f on f.id = oo.funcionario_id where o.status = 'aberta'`),
+          one(DB, "select count(*) n, coalesce(sum(qtd), 0) q from op where status = 'finalizada' and finalizado_em >= ?", ini),
+          one(DB, "select coalesce(sum(qtd), 0) q from defeito where situacao in ('em_defeito', 'retrabalho')").catch(() => ({ q: 0 })),
+          all(DB, 'select p.numero, p.cliente, sum(pi.embalada - pi.enviada) n from pedido_item pi join pedido p on p.id = pi.pedido_id group by p.id having n > 0 order by p.numero')]);
+        return json(req, { hoje: hj, atrasados: peds.filter(x => x.prazo < hj && x.faltam > 0), vencendo: peds.filter(x => x.prazo >= hj && x.faltam > 0),
+          produzindo: ops.filter(o => o.status === 'produzindo'), cq: ops.filter(o => o.operacao_tipo_id === 9), paradas: ops.filter(o => !o.espera && o.status !== 'produzindo' && o.operacao_tipo_id !== 9 && o.ult && o.ult < limite),
+          abertas: ops.length, finalizadas: fin, defeito: defe.q, embaladas: emb });
       }
       if (p === '/api/fila') {
         const setor = Number(q('setor_id'));
