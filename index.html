@@ -38,6 +38,7 @@ body.logado #side{display:block}body.menu #side{transform:none}
 @media(min-width:1000px){body.logado #side{transform:none;box-shadow:none}body.logado main{margin-left:240px}#sideBg{display:none!important}body.logado #hamb{display:none}}
 .t-blue{background:#e1eefb;color:#2d6aa3}
 input[type=checkbox]{accent-color:var(--amb)}
+@media(max-width:600px){main{padding:10px}td,th{padding:6px 5px;font-size:13px}.card{padding:10px}.modal{padding:10px 4px}.modal>div{padding:12px}}
 @media(max-width:600px){header .sub:not(.troca){display:none} header .sub.troca{font-size:11px;letter-spacing:.1em;padding-left:8px}}
 table.quadro td{vertical-align:top}table.quadro th{background:#5b4636;color:#fff;font-size:12px;position:sticky;top:0}
 @media print{@page{size:A4 landscape}#side,#sideBg,header,.noprint,.toast{display:none!important}body.logado main{margin:0;max-width:none}body{background:#fff}.card{box-shadow:none;break-inside:avoid}}
@@ -153,6 +154,12 @@ async function api(path, body){
 }
 const tenta = fn => async (...a) => { try { await fn(...a); } catch(e){ if(e.message!=='401') toast(e.message,1); } };
 function modal(html){ $('#modal').innerHTML = html ? `<div class="modal" id="mbg"><div>${html}</div></div>` : ''; if(html) $('#mbg').onclick=e=>{ if(e.target.id==='mbg') modal(''); }; }
+function escolherClasse(o){ return new Promise(res=>{
+  modal(`<div class="row" style="justify-content:space-between"><div><h2 style="margin:0">Controle de qualidade</h2><div style="font-weight:800;font-size:18px">${esc(o.item_nome||o.item||'')}</div><div class="mut">${o.codigo?nomeOp(o.codigo):''}</div></div><button class="btn sec sm" id="mx">Voltar</button></div>
+    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-top:14px">${['A','B','C','D'].map((c,i)=>`<button data-c="${i+1}" style="border:0;border-radius:16px;padding:22px 10px;background:${CLC[c][0]};color:#fff;font:inherit;cursor:pointer"><div style="font-size:46px;font-weight:800;line-height:1">${c}</div><div style="font-size:14px;font-weight:700;margin-top:6px">${esc(CLC[c][1])}</div><div style="font-size:12px;opacity:.9">${i<2?'venda':'brinde'}</div></button>`).join('')}</div>
+    <button data-c="5" class="btn bad" style="width:100%;margin-top:12px;padding:16px;font-size:17px">✕ Reprovada · vai pro Defeito e vira RT</button>`);
+  $('#mx').onclick=()=>{ modal(''); res(null); }; document.querySelectorAll('#modal [data-c]').forEach(b=>b.onclick=()=>{ modal(''); res(+b.dataset.c); });
+}); }
 function escolher(titulo, opcoes){ // opcoes: [{id,nome,sub}]
   return new Promise(res=>{
     modal(`<div class="row" style="justify-content:space-between"><h2 style="margin:0">${esc(titulo)}</h2><button class="btn sec sm" id="mx">Fechar</button></div><br>
@@ -187,6 +194,7 @@ async function iniciar(){
   if(!ls.get('token')) return telaLogin();
   try{ [B,EU] = await Promise.all([api('/api/base'),api('/api/eu')]); }catch(e){ if(e.message!=='401') telaLogin('Não consegui falar com o servidor ('+e.message+')'); return; }
   if(S.tab==='fin'&&!pode('fin')) S.tab='painel';
+  try{ if(!sessionStorage.getItem('intro')){ const ini=EU.admin?'painel':pode('fila')?'fila':pode('com')?'com':null; if(ini&&pode(ini)) S.tab=ini; } }catch(e){}
   if(!pode(S.tab)){ const t=MENU.flatMap(x=>x[1]).map(x=>x[0]).find(pode); S.tab=t||'nada'; }
   document.body.classList.add('logado'); menu(); render(); intro().then(v=>{ if(!v) boasVindas(); });
 }
@@ -273,7 +281,7 @@ const acao = tenta(async (o, tipo, depois) => {
   if (tipo==='pausar') { pausa=await motivoPausa(o); if(!pausa) return; }
   let cq={};
   if (tipo==='finalizar' && (o.operacao_tipo_id===9||o.operacao==='Controle de qualidade'||o.nome==='Controle de qualidade')) {
-    const c=await escolher('Classe da peça no controle de qualidade', [{id:1,nome:'A',sub:'venda'},{id:2,nome:'B',sub:'venda'},{id:3,nome:'C',sub:'brinde'},{id:4,nome:'D',sub:'brinde'},{id:5,nome:'Reprovada',sub:'vai pro Defeito e vira RT'}]);
+    const c=await escolherClasse(o);
     if (!c) return;
     if (c===5) { registrarDefeito({op_codigo:o.codigo,item_id:o.item_id,item_nome:o.item_nome||o.item,setor_id:o.setor_id,depois}); return; }
     cq={classe:'ABCD'[c-1]};
@@ -309,15 +317,20 @@ const diasAte = s => s ? Math.round((new Date(s.slice(0,10)+'T12:00')-new Date(h
 // ===== fila por setor (tela principal do líder)
 async function tFila(){
   const abas = [...B.setores.filter(s=>s.producao!==0).map(s=>({id:s.id,nome:s.nome})), {id:0,nome:'Estufa / espera'}];
-  app.innerHTML = `<div class="grid">${abas.map(s=>`<div class="chip ${S.setor===s.id?'on':''}" data-s="${s.id}">${esc(s.nome)}</div>`).join('')}</div><h2>Fila do setor</h2><div class="fila" id="fila"><div class="vazio">Carregando…</div></div>`;
+  app.innerHTML = `<div class="grid">${abas.map(s=>`<div class="chip ${S.setor===s.id?'on':''}" data-s="${s.id}" style="font-size:16px;padding:14px 10px">${esc(s.nome)}</div>`).join('')}</div><div id="fila" style="margin-top:12px"><div class="vazio">Carregando…</div></div>`;
   app.querySelectorAll('[data-s]').forEach(c=>c.onclick=()=>{S.setor=+c.dataset.s; tFila();});
   const l = await api('/api/fila?setor_id='+S.setor);
-  const t = (B.tipos.find(x=>x.setor_id===S.setor)||{});
-  $('#fila').innerHTML = l.length ? l.map((o,i)=>`<div class="card ${o.previsao_fim&&o.previsao_fim.slice(0,10)<hojeISO()?'late':''}" data-i="${i}">
-      <div class="info"><b>${esc(o.operacao)}</b> ${tag(o.status)}${o.posicao?' <span class="tag" style="background:var(--amb);color:#fff">fila '+o.posicao+'º</span>':''}${o.pedido_numero?' <span class="mut">· pedido '+esc(o.pedido_numero)+'</span>':''}<br>
-        <span class="link" data-op="${o.codigo}">${nomeOp(o.codigo)}</span> · ${esc(o.item_nome)} · <b>${fmt(o.qtd)} un</b>${o.motivo?`<br><span class="bad">Motivo: ${esc(o.motivo)}</span>`:''}${o.status==='pausado'&&o.pausa_motivo?`<br><span class="${/^(Acidente|Saúde)/.test(o.pausa_motivo)?'bad':'midc'}">Pausado: ${esc(o.pausa_motivo)}</span>`:''}<br>
-        <span class="mut">${o.funcionario?'👤 '+esc(o.funcionario)+' · ':''}tempo <span data-tempo='${JSON.stringify({minutos:o.minutos,status:o.status,inicio_atual:o.inicio_atual})}'>${dur(decorrido(o))}</span> / padrão ${dur(o.tempo_unit_min*o.qtd)}${o.previsao_fim?' · entrega '+brData(o.previsao_fim):''}</span></div>
-      <div>${botoes(o)}</div></div>`).join('') : '<div class="vazio">Nada na fila desse setor agora.</div>';
+  const COR={produzindo:'#2f9e5b',pausado:'#d49a1f',pendente:'#b7aecb'};
+  const cartao=(o,i)=>{ const pad=o.tempo_unit_min*o.qtd, gasto=decorrido(o), pc=pad?Math.min(100,gasto/pad*100):0, atras=o.previsao_fim&&o.previsao_fim.slice(0,10)<hojeISO();
+    return `<div class="card" data-i="${i}" style="border-left:8px solid ${COR[o.status]||'var(--line)'};margin-bottom:10px;padding:14px">
+      <div class="row" style="justify-content:space-between;align-items:flex-start;gap:12px">
+        <div style="flex:1;min-width:220px"><div style="font-size:19px;font-weight:800;line-height:1.25">${esc(o.item_nome)}${o.qtd>1?' <span class="mut" style="font-size:15px">× '+fmt(o.qtd)+'</span>':''}</div>
+          <div style="margin-top:3px"><b>${esc(o.operacao)}</b> · <span class="link" data-op="${o.codigo}">${nomeOp(o.codigo)}</span>${o.pedido_numero?' · Pedido '+esc(o.pedido_numero):' · Estoque'}${o.posicao?' <span class="tag" style="background:var(--amb);color:#fff">fila '+o.posicao+'º</span>':''}${atras?' <span class="tag" style="background:#fbe3e1;color:#b2362d">atrasada</span>':''}</div>
+          ${o.motivo?`<div class="bad" style="margin-top:3px">Motivo: ${esc(o.motivo)}</div>`:''}${o.status==='pausado'&&o.pausa_motivo?`<div class="${/^(Acidente|Saúde)/.test(o.pausa_motivo)?'bad':'midc'}" style="margin-top:3px"><b>Pausado:</b> ${esc(o.pausa_motivo)}</div>`:''}
+          ${o.status!=='pendente'||o.funcionario?`<div style="margin-top:8px;font-size:15px">${o.funcionario?'👤 <b>'+esc(o.funcionario)+'</b> · ':''}<span data-tempo='${JSON.stringify({minutos:o.minutos,status:o.status,inicio_atual:o.inicio_atual})}'>${dur(gasto)}</span> <span class="mut">de ${dur(pad)}</span></div>${pad?`<div style="height:8px;background:var(--card2);border-radius:4px;margin-top:5px;max-width:360px"><div style="height:100%;width:${pc}%;background:${gasto>pad?'#d33a3a':COR[o.status]||'var(--amb)'};border-radius:4px"></div></div>`:''}`:`<div class="mut" style="margin-top:6px">padrão ${dur(pad)}</div>`}</div>
+        <div class="row" style="gap:8px">${botoes(o).replace(/ sm"/g,'" style="padding:14px 20px;font-size:16px"')}</div></div></div>`; };
+  const grupos=[['produzindo','Produzindo agora'],['pausado','Pausadas'],['pendente','Próximas']].map(([k,n])=>[n,l.map((o,i)=>[o,i]).filter(([o])=>o.status===k)]).filter(g=>g[1].length);
+  $('#fila').innerHTML = l.length ? grupos.map(([n,L])=>`<h3 style="margin:14px 0 6px;display:flex;justify-content:space-between"><span>${n}</span><span class="mut" style="font-size:13px;font-weight:400">${L.length}</span></h3>${L.map(([o,i])=>cartao(o,i)).join('')}`).join('') : '<div class="card vazio" style="font-size:17px">Nada na fila desse setor agora.</div>';
   $('#fila').querySelectorAll('[data-i]').forEach(c=>{ const o=l[+c.dataset.i]; c.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>acao(o,b.dataset.a,tFila)); });
   $('#fila').querySelectorAll('[data-op]').forEach(c=>c.onclick=()=>abrirOp(+c.dataset.op));
 }
@@ -532,18 +545,19 @@ const abrirPedido = tenta(async numero=>{
   modal(`<div class="row" style="justify-content:space-between"><div><h2 style="margin:0">Pedido ${esc(p.numero)}</h2><div style="font-size:20px;font-weight:800">${esc(p.cliente||'')}</div>
       <div class="mut">${p.prazo?'prazo '+(p.prazo_combinado?'comercial ':'')+brData(p.prazo)+' · <b class="'+(d<0?'bad':'')+'">'+(d<0?Math.abs(d)+' dias atrasado':d+' dias')+'</b>':'sem prazo'}${p.prazo_padrao&&p.prazo_combinado?' · padrão '+brData(p.prazo_padrao):''}${p.data_pagamento?' · pago em '+brData(p.data_pagamento):''}</div></div>
       <div class="row"><select id="ptp" title="Tipo do pedido (prazo e lead time só contam Cliente)">${TIPOS_PED.map(([v,n])=>`<option value="${v}" ${v===(p.tipo||'cliente')?'selected':''}>${n}</option>`).join('')}</select><select id="pst">${['Em produção','Pronto / embalagem','Transportadora','Entregue','Cancelado'].map(s=>`<option ${s===p.status?'selected':''}>${s}</option>`).join('')}</select>${pode('ped')?'<button class="btn sm" id="pedit">Editar pedido</button>':''}<button class="btn sec sm" id="mx">Fechar</button></div></div>
-    <div id="pcli"></div><div id="pfin"></div><h2>Peças do pedido e suas OPs</h2><div class="card" style="overflow-x:auto"><table><tr><th>Peça</th><th class="n">Qtd</th><th>Etapa</th><th>OPs</th><th>Fotos</th><th></th></tr>
+    <div id="pcli"></div><div class="row" id="pabas" style="margin:14px 0 0;gap:6px"><button class="btn sm" data-ab="pecas">Peças e OPs</button>${pode('fin')?'<button class="btn sec sm" data-ab="fin">Financeiro</button>':''}<button class="btn sec sm" data-ab="hist">Histórico</button></div><div data-aba="fin" style="display:none"><div id="pfin"></div></div><div data-aba="pecas"><h2>Peças do pedido e suas OPs</h2><div class="card" style="overflow-x:auto"><table><tr><th>Peça</th><th class="n">Qtd</th><th>Etapa</th><th>OPs</th><th>Fotos</th><th></th></tr>
     ${p.itens.map(x=>{ const os=opsDe(x.id); const falta=x.qtd-x.com_op; return linhasPecas(x, `<td>${esc(x.descricao)}${x.item_id?'':' <span class="bad mut">(não cadastrado)</span>'}</td><td class="n">${fmt(x.qtd)}</td>`,
       `<td>${os.map(o=>`<div><span class="link" data-op="${o.codigo}">${nomeOp(o.codigo)}</span> · ${fmt(o.qtd)} un · <span class="mut">${o.status==='finalizada'?'<b class="ok">FINALIZADA</b>':esc(est(o.estagio_id))}</span></div>`).join('')||'<span class="mut">—</span>'}</td>
       <td><button class="btn sec sm" data-fp="${x.id}">📷 ${x.fotos||0}</button></td>
       <td style="white-space:nowrap">${x.item_id&&falta>0?`<button class="btn sm" data-cria="${x.id}">+ OP (${fmt(falta)})</button>`:''}</td>`, 6)}).join('')||'<tr><td colspan=6 class="vazio">Sem peças.</td></tr>'}</table></div>
-    <br><div class="row"><button class="btn sec sm" id="addi">+ Adicionar peça ao pedido</button>${p.itens.some(x=>x.fotos)?'<button class="btn sec sm" id="pzip">Baixar fotos do pedido (zip)</button>':''}</div>`);
+    <br><div class="row"><button class="btn sec sm" id="addi">+ Adicionar peça ao pedido</button>${p.itens.some(x=>x.fotos)?'<button class="btn sec sm" id="pzip">Baixar fotos do pedido (zip)</button>':''}</div></div><div data-aba="hist" style="display:none"></div>`);
   document.querySelectorAll('#modal [data-fp]').forEach(b=>b.onclick=()=>{ const x=p.itens.find(i=>i.id===+b.dataset.fp);
     modal(`<div class="row" style="justify-content:space-between"><div><h2 style="margin:0">Fotos · Pedido ${esc(p.numero)}</h2><div style="font-weight:800">${esc(x.descricao)}</div><div class="mut">Fotos da peça no pedido. As fotos tiradas nas OPs dessa peça também entram no zip do pedido.</div></div><button class="btn sec sm" id="fv">Voltar</button></div><br><div class="card" id="fts">Carregando…</div>`);
     $('#fv').onclick=()=>abrirPedido(numero); galeria($('#fts'),{pedido_item_id:x.id}); });
   if($('#pzip')) $('#pzip').onclick=()=>zipPedido(p);
   if($('#ptp')) $('#ptp').onchange=tenta(async()=>{ await api('/api/pedidos/'+encodeURIComponent(numero)+'/tipo',{tipo:$('#ptp').value}); toast('Tipo do pedido: '+$('#ptp').selectedOptions[0].text); });
-  blocoClientePedido(p); $('#modal>div').insertAdjacentHTML('beforeend',histPedido(p));
+  blocoClientePedido(p); $('#modal [data-aba="hist"]').innerHTML=histPedido(p).replace('<details','<details open');
+  document.querySelectorAll('#modal [data-ab]').forEach(b=>b.onclick=()=>{ document.querySelectorAll('#modal [data-ab]').forEach(x=>x.className='btn sm'+(x===b?'':' sec')); document.querySelectorAll('#modal [data-aba]').forEach(x=>x.style.display=x.dataset.aba===b.dataset.ab?'':'none'); });
   if(pode('fin')) api('/api/fin/pedido/'+encodeURIComponent(numero)).then(f=>{ const el=$('#pfin'); if(!el) return;
     el.innerHTML=`<h2>Financeiro do pedido</h2><div class="card">${f.lancs.length?`<div class="row" style="gap:18px;margin-bottom:6px"><span>Total <b>${brl(f.total)}</b></span><span class="ok">Recebido <b>${brl(f.pago)}</b></span><span>Em aberto <b>${brl(f.aberto)}</b></span>${f.vencido?`<span class="bad">Vencido <b>${brl(f.vencido)}</b></span>`:''}</div>
       <table>${f.lancs.map(l=>`<tr><td>${brData(l.vencimento)}</td><td>${esc(l.descricao)}${l.nf?' · NF '+esc(l.nf):''}</td><td class="n">${brl(l.valor)}</td><td>${l.status==='quitado'?'<span class="tag t-produzindo">Recebido</span>':l.vencido?'<span class="tag" style="background:var(--bad);color:#fff">Vencido</span>':'<span class="tag t-pausado">Em aberto</span>'}</td></tr>`).join('')}</table>`:'<span class="mut">Nenhum lançamento ligado a este pedido. No lançamento a receber, preencha "Pedido (nº)" pra ligar (os do Sensio com "Pedido N" na descrição já ligam sozinhos).</span>'}</div>`; }).catch(()=>{});
