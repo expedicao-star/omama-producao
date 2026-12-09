@@ -2367,7 +2367,7 @@ const imprimirCheck=tenta(async numeros=>{
 
 // ===== defeitos
 const MOTIVOS=['Rachadura / fissura','Trinca na estufa','Defeito de torno','Acabamento','Madeira (nó, broca, mancha)','Quebra no transporte','Outro'];
-const SIT={em_defeito:['Em defeito','t-pausado'],recuperado:['Recuperada → P.A.','t-produzindo'],retrabalho:['Em conserto','t-finalizado'],descartado:['Descartada (perda)','t-pendente']};
+const SIT={componente:['Componente perdido','t-pausado'],em_defeito:['Em defeito','t-pausado'],recuperado:['Recuperada → P.A.','t-produzindo'],retrabalho:['Em conserto','t-finalizado'],descartado:['Descartada (perda)','t-pendente']};
 async function tDefeitos(){
   const [de,ate]=periodo();
   app.innerHTML=`<div class="row" style="justify-content:space-between"><h2 style="margin:0">Defeitos</h2><button class="btn" id="nd">+ Registrar defeito</button></div>
@@ -2397,7 +2397,7 @@ async function tDefeitos(){
   $('#dr').className='';
   $('#dr').innerHTML=`<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;margin-top:8px"><div class="card" style="margin:0"><b>Por motivo</b>${barras(r.porMotivo,'motivo')}</div>
     <div class="card" style="margin:0"><b>Por setor</b>${barras(r.porSetor,'setor')}</div><div class="card" style="margin:0"><b>Destino</b>${barras(r.porSituacao.map(s=>({...s,nome:(SIT[s.situacao]||[s.situacao])[0]})),'nome')}</div></div>
-    <details style="margin-top:10px"><summary class="btn sec sm" style="display:inline-block">Ver registros do período (${h.length})</summary><div class="card" style="padding:4px 14px;margin-top:8px">${h.length?h.map(d=>`<div style="display:flex;gap:10px;padding:7px 0;border-bottom:1px solid var(--line);flex-wrap:wrap"><div style="flex:1;min-width:200px"><b>${fmt(d.qtd)} × ${esc(d.item)}</b><div class="mut" style="font-size:12px">${esc(d.motivo)} · ${brHora(d.data)}${[d.op_codigo?'OP '+d.op_codigo:'',d.setor,d.funcionario].filter(Boolean).map(x=>' · '+esc(x)).join('')}</div></div><span class="tag ${(SIT[d.situacao]||[])[1]||''}">${esc((SIT[d.situacao]||[d.situacao])[0])}</span></div>`).join(''):'<span class="mut">Nenhum defeito registrado no período.</span>'}</div></details>`;
+    <details style="margin-top:10px"><summary class="btn sec sm" style="display:inline-block">Ver registros do período (${h.length})</summary><div class="card" style="padding:4px 14px;margin-top:8px">${h.length?h.map(d=>`<div style="display:flex;gap:10px;padding:7px 0;border-bottom:1px solid var(--line);flex-wrap:wrap"><div style="flex:1;min-width:200px"><b>${fmt(d.qtd)} × ${d.componente?esc(d.componente)+' <span class="mut" style="font-weight:600">de</span> ':''}${esc(d.item)}</b><div class="mut" style="font-size:12px">${esc(d.motivo)} · ${brHora(d.data)}${[d.op_codigo?'OP '+d.op_codigo:'',d.setor,d.funcionario].filter(Boolean).map(x=>' · '+esc(x)).join('')}</div></div><span class="tag ${(SIT[d.situacao]||[])[1]||''}">${esc((SIT[d.situacao]||[d.situacao])[0])}</span></div>`).join(''):'<span class="mut">Nenhum defeito registrado no período.</span>'}</div></details>`;
 }
 const resolverDefeito=tenta(async(d,a)=>{
   const txt={recuperar:`Recuperar ${fmt(d.qtd)} × ${d.item}? Volta pro estoque P.A. Manaus.`,retrabalho:`Mandar ${fmt(d.qtd)} × ${d.item} pro conserto? Ela continua no estoque de Defeito até você clicar em Recuperar.`,descartar:`Descartar ${fmt(d.qtd)} × ${d.item}? Conta como perda e sai do estoque.`}[a];
@@ -2407,11 +2407,13 @@ const resolverDefeito=tenta(async(d,a)=>{
   $('#rc').onclick=tenta(async()=>{ await api(`/api/defeitos/${d.id}/${a}`,{obs:$('#ro').value.trim()||null}); toast('Pronto'); modal(''); if(S.tab==='defeitos') tDefeitos(); });
 });
 function registrarDefeito(pre){
-  let item=pre.item_id?{id:pre.item_id,nome:pre.item_nome}:null, motivo=null, origem='producao';
+  let item=pre.item_id?{id:pre.item_id,nome:pre.item_nome}:null, motivo=null, origem='producao', soComp=false;
   modal(`<div class="row" style="justify-content:space-between"><h2 style="margin:0">Registrar defeito</h2><button class="btn sec sm" id="mx">Fechar</button></div><br>
+    <div class="mut">O que perdeu</div><div class="row" style="margin-bottom:8px"><button class="st on bad" data-cp="0">A peça inteira</button><button class="st" data-cp="1">Só um componente</button></div>
     <div class="mut">Peça</div><div id="dit"></div>
+    <div id="dcpw" style="display:none;margin-top:8px"><div class="mut">Qual componente</div><input id="dcp" placeholder="ex.: pé, assento, tampa, eixo" style="width:100%"><div class="mut" style="font-size:12px;margin-top:3px">Fica registrado como perda. A peça não vai pro Defeito e a OP continua.</div></div>
     <div class="row" style="margin-top:10px"><div><div class="mut">Quantidade</div><input id="dq" type="number" min="1" step="1" value="1" style="width:110px"></div>
-      <div><div class="mut">De onde veio</div><div class="row"><button class="st on midc" data-o="producao">Da produção</button><button class="st" data-o="pa">Do estoque P.A.</button></div></div>
+      <div id="dorw"><div class="mut">De onde veio</div><div class="row"><button class="st on midc" data-o="producao">Da produção</button><button class="st" data-o="pa">Do estoque P.A.</button></div></div>
       <div><div class="mut">OP (se tiver)</div><input id="dop" inputmode="numeric" value="${esc(pre.op_codigo||'')}" style="width:110px"></div></div>
     <div class="mut" style="margin-top:10px">Motivo</div><div class="row" id="dm">${MOTIVOS.map(m=>`<button class="st" data-m="${esc(m)}">${esc(m)}</button>`).join('')}</div>
     <div class="row" style="margin-top:10px"><div><div class="mut">Setor onde deu</div><select id="ds"><option value="">—</option>${B.setores.map(s=>`<option value="${s.id}" ${pre.setor_id===s.id?'selected':''}>${esc(s.nome)}</option>`).join('')}</select></div>
@@ -2425,13 +2427,15 @@ function registrarDefeito(pre){
       $('#dir').innerHTML=l.filter(i=>i.tipo!=='Matéria-prima').slice(0,12).map(i=>`<div class="link" data-i="${i.id}" style="padding:4px 0">${i.codigo} · ${esc(i.nome)}</div>`).join('')||'<span class="mut">Nada encontrado.</span>';
       $('#dir').querySelectorAll('[data-i]').forEach(x=>x.onclick=()=>{ const it=l.find(i=>i.id===+x.dataset.i); item={id:it.id,nome:it.nome}; pintaItem(); }); }),300); }; $('#dib').focus(); };
   pintaItem();
+  $('#modal').querySelectorAll('[data-cp]').forEach(b=>b.onclick=()=>{ soComp=b.dataset.cp==='1'; $('#modal').querySelectorAll('[data-cp]').forEach(x=>x.className='st'+(x===b?' on bad':'')); $('#dcpw').style.display=soComp?'':'none'; $('#dorw').style.display=soComp?'none':''; if(soComp) $('#dcp').focus(); });
   $('#modal').querySelectorAll('[data-o]').forEach(b=>b.onclick=()=>{ origem=b.dataset.o; $('#modal').querySelectorAll('[data-o]').forEach(x=>x.className='st'+(x===b?' on midc':'')); });
   $('#dm').querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{ motivo=b.dataset.m; $('#dm').querySelectorAll('[data-m]').forEach(x=>x.className='st'+(x===b?' on bad':'')); });
   $('#dsv').onclick=tenta(async()=>{
     if(!item) throw new Error('Escolha a peça'); if(!motivo) throw new Error('Escolha o motivo');
     const qtd=+$('#dq').value; if(!(qtd>0)) throw new Error('Quantidade inválida');
-    const rd=await api('/api/defeitos',{item_id:item.id,qtd,origem,op_codigo:$('#dop').value.trim()||null,motivo,setor_id:+$('#ds').value||null,funcionario_id:+$('#df').value||null,obs:$('#dob').value.trim()||null});
-    toast(rd&&rd.op_encerrada?'Defeito registrado · OP encerrada, peça no Defeito':'Defeito registrado'); modal(''); if(pre.depois) pre.depois(); else if(S.tab==='defeitos') tDefeitos();
+    const componente=soComp?$('#dcp').value.trim():null; if(soComp&&!componente) throw new Error('Escreva qual componente');
+    const rd=await api('/api/defeitos',{item_id:item.id,qtd,origem,componente,op_codigo:$('#dop').value.trim()||null,motivo,setor_id:+$('#ds').value||null,funcionario_id:+$('#df').value||null,obs:$('#dob').value.trim()||null});
+    toast(rd&&rd.componente?'Componente perdido registrado (a peça segue)':rd&&rd.op_encerrada?'Defeito registrado · OP encerrada, peça no Defeito':'Defeito registrado'); modal(''); if(pre.depois) pre.depois(); else if(S.tab==='defeitos') tDefeitos();
   });
 }
 
