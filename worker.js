@@ -411,6 +411,7 @@ async function recalcularOp(DB, op_id) {
     }
     return;
   }
+  if (op.tipo === 'TESTE') { await DB.batch([DB.prepare("update op set status='finalizada', estagio_id=?, finalizado_em=? where id=?").bind(ESTAGIO_FINAL, agora(), op_id), evento(DB, op_id, 'OP de TESTE finalizada (não entra no P.A.)')]); return; }
   if (op.tipo === 'RT') {
     const nome = 'RT ' + (op.codigo - RT_BASE);
     const st = [DB.prepare("update op set status='finalizada', estagio_id=?, finalizado_em=? where id=?").bind(ESTAGIO_FINAL, agora(), op_id)];
@@ -1355,6 +1356,7 @@ const app = {
         if (!it || !(body.qtd > 0) || !body.motivo) return json(req, { erro: 'Item, quantidade e motivo' }, 400);
         const op = body.op_codigo ? await one(DB, 'select * from op where codigo=?', Number(body.op_codigo)) : null;
         if (body.op_codigo && !op) return json(req, { erro: 'OP não encontrada' }, 400);
+        if (op && op.tipo === 'TESTE') { await evento(DB, op.id, `TESTE: defeito marcado (${body.motivo || ''}), sem ir pro Defeito e sem mexer no estoque`).run(); return json(req, { ok: true, teste: true }); }
         const comp = String(body.componente || '').trim();
         if (comp) { // 09/12: perdeu só um componente (ex.: um pé do banco): fica registrado como perda, a peça não vai pro Defeito e a OP segue
           const r = await DB.prepare("insert into defeito(data, item_id, qtd, op_id, setor_id, motivo, funcionario_id, obs, origem, componente, situacao, resolvido_em) values(?,?,?,?,?,?,?,?,'producao',?,'componente',?)")
@@ -1422,6 +1424,19 @@ const app = {
         return json(req, await opsAbertas(DB));
       }
       if (p === '/api/ops' && req.method === 'POST') {
+        if (body.teste) { // OP de TESTE (09/12/2026): não baixa bloco, não entra no P.A., fica fora do Sensio e dos números
+          if (!usuario.admin) return json(req, { erro: 'Só o administrador cria OP de teste' }, 403);
+          const item = await one(DB, 'select * from item where id=?', body.item_id);
+          if (!item) return json(req, { erro: 'Escolha o item' }, 400);
+          const rot = await all(DB, 'select * from roteiro where item_id=? order by ordem', item.id);
+          const mx = await one(DB, "select max(codigo) m from op where tipo='TESTE'");
+          const codigo = Math.max(9000000, (mx && mx.m) || 0) + 1;
+          await DB.prepare("insert into op(codigo, item_id, qtd, previsao_inicio, estagio_id, tipo, obs) values(?,?,?,?,?,'TESTE',?)").bind(codigo, item.id, Number(body.qtd) || 1, agora().slice(0, 10), ESTAGIO_INICIAL, body.obs || 'OP de teste').run();
+          const op = await one(DB, 'select id from op where codigo=?', codigo);
+          await DB.batch([...rot.map(r => DB.prepare('insert into op_operacao(op_id, ordem, operacao_tipo_id, tempo_unit_min) values(?,?,?,?)').bind(op.id, r.ordem, r.operacao_tipo_id, r.tempo_min)),
+            evento(DB, op.id, `OP de TESTE criada: ${item.nome}. Não baixa bloco, não entra no P.A. e fica fora do Sensio e dos números.`)]);
+          return json(req, { ok: true, codigo });
+        }
         const item = await one(DB, 'select * from item where id=?', body.item_id);
         if (!item || !(body.qtd > 0)) return json(req, { erro: 'Escolha o item e a quantidade' }, 400);
         const rot = await all(DB, 'select * from roteiro where item_id=? order by ordem', item.id);
@@ -1858,7 +1873,7 @@ const app = {
               coalesce((select sum(qtd) from estoque_mov where item_id=i.id and deposito_id=?),0) manaus,
               coalesce((select sum(qtd) from estoque_mov where item_id=i.id and deposito_id=?),0) sp
             from item i where i.tipo='Produto'`, DEP_PA, DEP_PA_SP),
-          all(DB, `select o.item_id, q.classe from peca_qualidade q join op o on o.id=q.op_id order by o.finalizado_em desc, q.numero`),
+          all(DB, `select o.item_id, q.classe from peca_qualidade q join op o on o.id=q.op_id where o.tipo<>'TESTE' order by o.finalizado_em desc, q.numero`),
           comercial(DB)]);
         const abertos = new Set(c.pedidos.filter(x => !['Transportadora', 'Entregue', 'Cancelada'].includes(x.status)).map(x => x.numero));
         const por = {}; cl.forEach(x => (por[x.item_id] = por[x.item_id] || []).push(x.classe));
@@ -1964,8 +1979,8 @@ const app = {
           all(DB, `select p.numero, p.cliente, p.prazo, p.tipo, p.status, (select coalesce(sum(qtd - enviada), 0) from pedido_item where pedido_id = p.id) faltam from pedido p where p.status in ('Em produção', 'Pronto / embalagem') and p.prazo is not null and p.prazo <= date(?, '+7 days') order by p.prazo`, hj),
           all(DB, `select o.codigo, o.qtd, i.nome item, o.pedido, t.nome etapa, t.espera, oo.status, oo.operacao_tipo_id, f.nome funcionario, (select max(e.data) from op_evento e where e.op_id = o.id) ult
             from op o join item i on i.id = o.item_id join op_operacao oo on oo.id = (select x.id from op_operacao x where x.op_id = o.id and x.status <> 'finalizado' order by x.ordem limit 1)
-            join operacao_tipo t on t.id = oo.operacao_tipo_id left join funcionario f on f.id = oo.funcionario_id where o.status = 'aberta'`),
-          one(DB, "select count(*) n, coalesce(sum(qtd), 0) q from op where status = 'finalizada' and finalizado_em >= ?", ini),
+            join operacao_tipo t on t.id = oo.operacao_tipo_id left join funcionario f on f.id = oo.funcionario_id where o.status = 'aberta' and o.tipo <> 'TESTE'`),
+          one(DB, "select count(*) n, coalesce(sum(qtd), 0) q from op where status = 'finalizada' and tipo <> 'TESTE' and finalizado_em >= ?", ini),
           one(DB, "select coalesce(sum(qtd), 0) q from defeito where situacao in ('em_defeito', 'retrabalho')").catch(() => ({ q: 0 })),
           all(DB, 'select p.numero, p.cliente, sum(pi.embalada - pi.enviada) n from pedido_item pi join pedido p on p.id = pi.pedido_id group by p.id having n > 0 order by p.numero')]);
         return json(req, { hoje: hj, atrasados: peds.filter(x => x.prazo < hj && x.faltam > 0), vencendo: peds.filter(x => x.prazo >= hj && x.faltam > 0),
@@ -2259,7 +2274,7 @@ const app = {
           where m.deposito_id=? group by i.id having abs(saldo)>0.0001 order by i.codigo`, dep);
         if (dep === DEP_PA) {
           // classe por item: considera que as peças no P.A. são as classificadas mais recentes (as mais antigas já saíram)
-          const cl = await all(DB, `select o.item_id, q.classe from peca_qualidade q join op o on o.id=q.op_id order by o.finalizado_em desc, q.numero`);
+          const cl = await all(DB, `select o.item_id, q.classe from peca_qualidade q join op o on o.id=q.op_id where o.tipo<>'TESTE' order by o.finalizado_em desc, q.numero`);
           const por = {}; cl.forEach(c => (por[c.item_id] = por[c.item_id] || []).push(c.classe));
           l.forEach(i => { const n = Math.max(0, Math.floor(i.saldo + 1e-9)), k = (por[i.id] || []).slice(0, n); if (k.length) { i.classes = { A: 0, B: 0, C: 0, D: 0 }; k.forEach(c => i.classes[c]++); i.sem_classe = n - k.length; } });
         }
@@ -2411,15 +2426,15 @@ const app = {
       if (p === '/api/painel') {
         const hoje = agora().slice(0, 10), seg = new Date(Date.now() - ((new Date().getUTCDay() + 6) % 7) * 864e5).toISOString().slice(0, 10);
         const [ops, atrasadas, pedidos, hojeProd, semanaProd, estagios, defeitos, faltas, parados, envios] = await Promise.all([
-          one(DB, "select count(*) n, coalesce(sum(qtd),0) pecas from op where status='aberta'"),
+          one(DB, "select count(*) n, coalesce(sum(qtd),0) pecas from op where status='aberta' and tipo<>'TESTE'"),
           all(DB, `select op.codigo, op.qtd, op.previsao_fim, i.nome, e.nome estagio from op join item i on i.id=op.item_id join estagio e on e.id=op.estagio_id
             where op.status='aberta' and op.previsao_fim < ? order by op.previsao_fim limit 20`, hoje),
           all(DB, `select p.numero, p.cliente, p.prazo, p.status, (select sum(qtd) from pedido_item where pedido_id=p.id) pecas,
             (select sum(conferida) from pedido_item where pedido_id=p.id) conferidas, (select sum(enviada) from pedido_item where pedido_id=p.id) enviadas
             from pedido p where p.status in ('Em produção','Pronto / embalagem') and coalesce(p.tipo,'cliente')='cliente' and p.prazo is not null and p.prazo <= date(?, '+7 days') order by p.prazo`, hoje),
-          one(DB, "select count(*) ops, coalesce(sum(o.qtd),0) pecas from op_operacao oo join op o on o.id=oo.op_id where oo.status='finalizado' and oo.fim >= ?", hoje + ' 00:00:00'),
-          one(DB, "select count(*) n, coalesce(sum(qtd),0) pecas from op where status='finalizada' and finalizado_em >= ?", seg + ' 00:00:00'),
-          all(DB, "select e.nome, count(op.id) ops, coalesce(sum(op.qtd),0) pecas from estagio e left join op on op.estagio_id=e.id and op.status='aberta' where e.ordem between 3 and 11 group by e.id order by e.ordem"),
+          one(DB, "select count(*) ops, coalesce(sum(o.qtd),0) pecas from op_operacao oo join op o on o.id=oo.op_id where oo.status='finalizado' and o.tipo<>'TESTE' and oo.fim >= ?", hoje + ' 00:00:00'),
+          one(DB, "select count(*) n, coalesce(sum(qtd),0) pecas from op where status='finalizada' and tipo<>'TESTE' and finalizado_em >= ?", seg + ' 00:00:00'),
+          all(DB, "select e.nome, count(op.id) ops, coalesce(sum(op.qtd),0) pecas from estagio e left join op on op.estagio_id=e.id and op.status='aberta' and op.tipo<>'TESTE' where e.ordem between 3 and 11 group by e.id order by e.ordem"),
           one(DB, 'select coalesce(sum(qtd),0) n from defeito where data >= ?', seg + ' 00:00:00'),
           all(DB, "select f.nome, pr.status, pr.minutos from presenca pr join funcionario f on f.id=pr.funcionario_id where pr.data=? and pr.status is not null", hoje),
           all(DB, `select o.codigo, i.nome, t.nome operacao, oo.inicio from op_operacao oo join op o on o.id=oo.op_id join item i on i.id=o.item_id join operacao_tipo t on t.id=oo.operacao_tipo_id
@@ -2432,7 +2447,7 @@ const app = {
         const agoraProd = await all(DB, `select oo.status, oo.minutos, oo.inicio_atual, (select x.motivo || coalesce(' – ' || x.obs, '') from op_pausa x where x.op_operacao_id=oo.id and x.fim is null order by x.id desc limit 1) pausa_motivo, (select x.inicio from op_pausa x where x.op_operacao_id=oo.id and x.fim is null order by x.id desc limit 1) pausa_inicio, oo.tempo_unit_min*o.qtd padrao, o.codigo, o.qtd, i.nome item, t.nome operacao, f.nome funcionario, s.nome setor
           from op_operacao oo join op o on o.id=oo.op_id join item i on i.id=o.item_id join operacao_tipo t on t.id=oo.operacao_tipo_id
           left join funcionario f on f.id=oo.funcionario_id left join setor s on s.id=t.setor_id
-          where o.status='aberta' and t.espera=0 and oo.status in ('produzindo','pausado') order by oo.status='pausado', s.id, f.nome`);
+          where o.status='aberta' and o.tipo<>'TESTE' and t.espera=0 and oo.status in ('produzindo','pausado') order by oo.status='pausado', s.id, f.nome`);
         // evolução semanal: S39–S46 dos relatórios do Drive (historico_semana) + semanas medidas no sistema (desde 23/11/2026)
         const [hist, sis, dias] = await Promise.all([
           all(DB, 'select * from historico_semana order by semana'),
@@ -2503,8 +2518,8 @@ const app = {
         const de = q('de'), ate = q('ate'), d0 = de + ' 00:00:00', d1 = ate + ' 23:59:59';
         const [finalizadas, criadas, envios, entradas, inventarios] = await Promise.all([
           all(DB, `select o.codigo, o.qtd, i.nome, pd.numero, pd.tipo tipo_pedido from op o join item i on i.id=o.item_id left join pedido_item pi on pi.id=o.pedido_item_id left join pedido pd on pd.id=pi.pedido_id
-            where o.status='finalizada' and o.finalizado_em between ? and ? order by o.finalizado_em`, d0, d1),
-          one(DB, "select count(*) n, coalesce(sum(qtd),0) pecas from op where origem is null and criado_em between ? and ?", d0, d1),
+            where o.status='finalizada' and o.tipo<>'TESTE' and o.finalizado_em between ? and ? order by o.finalizado_em`, d0, d1),
+          one(DB, "select count(*) n, coalesce(sum(qtd),0) pecas from op where origem is null and tipo<>'TESTE' and criado_em between ? and ?", d0, d1),
           all(DB, `select e.id envio_id, e.data, p.numero, p.cliente, coalesce(p.tipo,'cliente') tipo_pedido, e.transportadora, (select sum(qtd) from envio_item where envio_id=e.id) pecas,
             (select count(*) from foto f where f.envio_id=e.id) fotos, case when exists (select 1 from foto f where f.envio_id=e.id) then 1 else 0 end tem_foto from envio e join pedido p on p.id=e.pedido_id
             where e.data between ? and ? order by e.data`, de, ate),
@@ -2528,7 +2543,7 @@ const app = {
           all(DB, `select t.setor_id, coalesce(s.nome, '—') setor, t.nome etapa, count(*) etapas, sum(o.qtd) pecas, round(sum(o.qtd * oo.tempo_unit_min) / 60.0, 1) horas from op_operacao oo join op o on o.id=oo.op_id
             join operacao_tipo t on t.id=oo.operacao_tipo_id left join setor s on s.id=t.setor_id where oo.status='finalizado' and t.espera=0 and coalesce(t.so_clique,0)=0 and o.tipo='OP'
             and date(oo.fim, '-4 hours') between ? and ? group by t.id order by s.nome, t.nome`, de, ate).catch(() => []),
-          all(DB, `select upper(classe) classe, count(*) n from peca_qualidade where date(criado_em, '-4 hours') between ? and ? group by upper(classe) order by 1`, de, ate).catch(() => [])]);
+          all(DB, `select upper(classe) classe, count(*) n from peca_qualidade where date(criado_em, '-4 hours') between ? and ? and op_id not in (select id from op where tipo='TESTE') group by upper(classe) order by 1`, de, ate).catch(() => [])]);
         return json(req, { horas_entregues: Math.round(horas_entregues * 10) / 10, capacidade: cap, setores, qualidade, finalizadas, criadas, envios, envios_manuais, entradas, inventarios, historico_sensio: { finalizadas: hf, faturamento: hn, entradas_pa_por_op: he } });
       }
 
@@ -2777,9 +2792,9 @@ const app = {
       if (p === '/api/qualidade/resumo') {
         const de = q('de') + ' 00:00:00', ate = q('ate') + ' 23:59:59';
         const [porClasse, porItem] = await Promise.all([
-          all(DB, 'select classe, count(*) n from peca_qualidade where criado_em between ? and ? group by classe', de, ate),
+          all(DB, "select classe, count(*) n from peca_qualidade where criado_em between ? and ? and op_id not in (select id from op where tipo='TESTE') group by classe", de, ate),
           all(DB, `select i.nome item, sum(q.classe='A') A, sum(q.classe='B') B, sum(q.classe='C') C, sum(q.classe='D') D, count(*) n
-            from peca_qualidade q join op o on o.id=q.op_id join item i on i.id=o.item_id where q.criado_em between ? and ? group by i.id order by n desc limit 30`, de, ate)]);
+            from peca_qualidade q join op o on o.id=q.op_id join item i on i.id=o.item_id where q.criado_em between ? and ? and o.tipo<>'TESTE' group by i.id order by n desc limit 30`, de, ate)]);
         return json(req, { porClasse, porItem });
       }
       if ((m = p.match(/^\/api\/qualidade\/op\/(\d+)$/)) && req.method === 'GET') {
@@ -3192,20 +3207,20 @@ const app = {
             sum(case when oo.minutos>=1 and oo.sem_registro=0 and (coalesce(oo.revisado,0)=1 or (oo.tempo_unit_min*op.qtd>0 and oo.minutos between 0.3*oo.tempo_unit_min*op.qtd and 3*oo.tempo_unit_min*op.qtd)) then oo.minutos else 0 end) minutos_medidos, sum(oo.sem_registro=1) sem_registro, sum(case when oo.minutos>=1 and oo.sem_registro=0 and (coalesce(oo.revisado,0)=1 or (oo.tempo_unit_min*op.qtd>0 and oo.minutos between 0.3*oo.tempo_unit_min*op.qtd and 3*oo.tempo_unit_min*op.qtd)) then 0 else 1 end) nao_medidas
           from op_operacao oo join op on op.id=oo.op_id join operacao_tipo t on t.id=oo.operacao_tipo_id
           join funcionario f on f.id=oo.funcionario_id left join setor s on s.id=f.setor_id
-          where oo.status='finalizado' and t.espera=0 and coalesce(t.so_clique,0)=0 and oo.fim between ? and ? group by f.id order by s.id, f.nome`, de, ate);
+          where oo.status='finalizado' and t.espera=0 and coalesce(t.so_clique,0)=0 and oo.fim between ? and ? and op.tipo<>'TESTE' group by f.id order by s.id, f.nome`, de, ate);
         const porPessoaEtapa = await all(DB, `select f.id, f.nome funcionario, s.nome setor, t.nome etapa, count(*) operacoes, sum(op.qtd) pecas,
             sum(oo.minutos) minutos_reais, sum(oo.tempo_unit_min*op.qtd) minutos_padrao,
             sum(case when oo.minutos>=1 and oo.sem_registro=0 and (coalesce(oo.revisado,0)=1 or (oo.tempo_unit_min*op.qtd>0 and oo.minutos between 0.3*oo.tempo_unit_min*op.qtd and 3*oo.tempo_unit_min*op.qtd)) then oo.tempo_unit_min*op.qtd else 0 end) padrao_medido,
             sum(case when oo.minutos>=1 and oo.sem_registro=0 and (coalesce(oo.revisado,0)=1 or (oo.tempo_unit_min*op.qtd>0 and oo.minutos between 0.3*oo.tempo_unit_min*op.qtd and 3*oo.tempo_unit_min*op.qtd)) then oo.minutos else 0 end) minutos_medidos, sum(oo.sem_registro=1) sem_registro, sum(case when oo.minutos>=1 and oo.sem_registro=0 and (coalesce(oo.revisado,0)=1 or (oo.tempo_unit_min*op.qtd>0 and oo.minutos between 0.3*oo.tempo_unit_min*op.qtd and 3*oo.tempo_unit_min*op.qtd)) then 0 else 1 end) nao_medidas
           from op_operacao oo join op on op.id=oo.op_id join operacao_tipo t on t.id=oo.operacao_tipo_id
           join funcionario f on f.id=oo.funcionario_id left join setor s on s.id=f.setor_id
-          where oo.status='finalizado' and t.espera=0 and coalesce(t.so_clique,0)=0 and oo.fim between ? and ? group by f.id, t.id order by s.id, f.nome, t.id`, de, ate);
+          where oo.status='finalizado' and t.espera=0 and coalesce(t.so_clique,0)=0 and oo.fim between ? and ? and op.tipo<>'TESTE' group by f.id, t.id order by s.id, f.nome, t.id`, de, ate);
         const detalhe = await all(DB, `select oo.fim, f.nome funcionario, t.nome operacao, op.codigo, i.nome item, op.qtd, oo.minutos, oo.sem_registro, oo.tempo_unit_min*op.qtd padrao
           from op_operacao oo join op on op.id=oo.op_id join operacao_tipo t on t.id=oo.operacao_tipo_id join item i on i.id=op.item_id
           left join funcionario f on f.id=oo.funcionario_id
-          where oo.status='finalizado' and t.espera=0 and coalesce(t.so_clique,0)=0 and oo.fim between ? and ? order by oo.fim desc limit 300`, de, ate);
+          where oo.status='finalizado' and t.espera=0 and coalesce(t.so_clique,0)=0 and oo.fim between ? and ? and op.tipo<>'TESTE' order by oo.fim desc limit 300`, de, ate);
         const finalizadas = await all(DB, `select op.codigo, i.nome item, op.qtd, op.finalizado_em from op join item i on i.id=op.item_id
-          where op.status='finalizada' and op.finalizado_em between ? and ? order by op.finalizado_em desc`, de, ate);
+          where op.status='finalizada' and op.tipo<>'TESTE' and op.finalizado_em between ? and ? order by op.finalizado_em desc`, de, ate);
         return json(req, { porPessoa, porPessoaEtapa, detalhe, finalizadas });
       }
 
