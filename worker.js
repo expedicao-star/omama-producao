@@ -951,6 +951,20 @@ const app = {
         const r = await DB.prepare('update pedido set cliente_id=? where numero=?').bind(Number(body.cliente_id) || null, decodeURIComponent(m[1])).run();
         return json(req, { ok: true });
       }
+      if (p === '/api/itens/produtos-sensio' && req.method === 'POST') { // 09/12: cria no Cerne produtos que só existem no Sensio (ex.: "- Brinde"), copiando família/madeira/NCM da peça normal
+        if (!usuario.admin) return json(req, { erro: 'Só o administrador' }, 403);
+        const feitos = [], ja = [];
+        for (const x of (body.itens || [])) {
+          const codigo = String(x.codigo || '').trim(), nome = String(x.nome || '').trim();
+          if (!codigo || !nome) continue;
+          if (await one(DB, 'select id from item where codigo=?', codigo)) { ja.push(codigo); continue; }
+          const base = await one(DB, "select * from item where tipo='Produto' and nome=?", nome.replace(/\s*-\s*(Brinde|Estoque Especial)\s*$/i, '').trim());
+          await DB.prepare("insert into item(codigo, nome, tipo, familia, madeira, ncm, origem, unidade, preco, ativo, produz) values(?,?,'Produto',?,?,?,?,?,?,1,0)")
+            .bind(codigo, nome, base ? base.familia : null, base ? base.madeira : null, base ? base.ncm : null, base ? base.origem : null, base ? base.unidade : 'UN', x.preco != null ? Number(x.preco) : (base ? base.preco : null)).run();
+          feitos.push(codigo + ' ' + nome + (base ? '' : ' (sem peça normal)'));
+        }
+        return json(req, { ok: true, criados: feitos, ja_existiam: ja });
+      }
       if (p === '/api/itens/fiscal/importar' && req.method === 'POST') {
         if (!usuario.admin) return json(req, { erro: 'Só o administrador' }, 403);
         const L = Array.isArray(body.itens) ? body.itens : [];
