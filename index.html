@@ -2298,7 +2298,7 @@ const abrirExp=tenta(async numero=>{
   modal(`<div class="row" style="justify-content:space-between"><div><h2 style="margin:0">Expedição · Pedido ${esc(p.numero)}${tipoTag(p.tipo)}</h2><div style="font-size:20px;font-weight:800">${esc(p.cliente||'')}</div>
       <div class="mut">${esc(p.status)}${p.prazo?' · prazo '+(p.prazo_combinado?'comercial ':'')+brData(p.prazo):''}${p.prazo_padrao&&p.prazo_combinado?' · padrão '+brData(p.prazo_padrao):''}</div></div><button class="btn sec sm" id="mx">Fechar</button></div>
     ${al&&al.vencido>0?`<div class="card" style="margin-top:10px;border:2px solid var(--bad);background:#fdecec"><b class="bad">⚠ Este pedido tem ${brl(al.vencido)} vencido no financeiro.</b> Confira com o financeiro antes de enviar.</div>`:''}
-    <br><div class="row"><button class="btn" id="env" ${paraEnviar?'':'disabled'}>Registrar envio${paraEnviar?' ('+fmt(paraEnviar)+' embalada'+(paraEnviar>1?'s':'')+')':''}</button><button class="btn sec" id="chk">Imprimir check</button><button class="btn sec" id="zip">Baixar fotos</button><button class="btn sec" id="drv" title="Sobe pro Drive as fotos das peças embaladas (ele já faz sozinho ao embalar)">☁ Fotos pro Drive</button>
+    <br><div class="row"><button class="btn" id="env" ${paraEnviar?'':'disabled'}>Registrar envio${paraEnviar?' ('+fmt(paraEnviar)+' embalada'+(paraEnviar>1?'s':'')+')':''}</button><button class="btn sec" id="chk">Imprimir check</button><button class="btn sec" id="etqp" title="Etiquetas das caixas com QR (abre o resumo e a DANFE)">🏷 Etiquetas</button><button class="btn sec" id="zip">Baixar fotos</button><button class="btn sec" id="drv" title="Sobe pro Drive as fotos das peças embaladas (ele já faz sozinho ao embalar)">☁ Fotos pro Drive</button>
       ${!falta&&p.status!=='Entregue'?'<button class="btn ok" id="ent">Marcar entregue</button>':''}<button class="btn sec" id="tc">Conferir tudo que está pronto</button></div>
     <h2>Peças</h2>${innerWidth<700?(p.itens.map(it=>{ const u=unidadesEt(it); return `<div class="card" style="margin-bottom:10px"><div style="font-weight:800;font-size:16px">${esc(it.descricao)}${it.item_id?'':' <span class="mut">(sem cadastro)</span>'} <span class="mut" style="font-weight:600">· ${fmt(it.qtd)} un.</span></div>
       ${u.map((h,i)=>`<div style="margin-top:6px">${u.length>1?`<div class="mut" style="font-size:12px">peça ${i+1} de ${u.length}</div>`:''}${h}</div>`).join('')}
@@ -2307,14 +2307,14 @@ const abrirExp=tenta(async numero=>{
     ${p.itens.map(it=>linhasPecas(it, `<td><b>${esc(it.descricao)}</b>${it.item_id?'':' <span class="mut">(sem cadastro)</span>'}</td><td class="n">${fmt(it.qtd)}</td>`,
       `<td>${ctl(it,'conferida',it.conferida)}</td><td>${ctl(it,'embalada',it.embalada)}</td><td class="n"><b>${fmt(it.enviada)}</b></td><td><button class="btn ${it.fotos?'sec':'mid'} sm" data-fi="${it.id}">📷 ${it.fotos||'foto'}</button></td>`, 7)).join('')||'<tr><td colspan=7 class="vazio">Pedido sem peças.</td></tr>'}</table></div>`}
     <p class="mut">Conferida = passou no controle de qualidade e subiu pra prateleira. Só embala peça conferida.</p>
-    <h2>Envios</h2><div class="card">${p.envios.map(e=>`<div style="padding:4px 0"><button class="btn ${e.fotos?'sec':'mid'} sm" data-fe="${e.id}" style="float:right" title="Foto da coleta / envio">📷 ${e.fotos||'foto da coleta'}</button><button class="btn sec sm" data-etq="${e.id}" style="float:right;margin-right:6px" title="Etiquetas das caixas com QR (abre a DANFE)">🏷 Etiquetas</button><b>${brData(e.data)}</b> · ${esc(e.itens||'')}<br><span class="mut">${[e.transportadora,e.nf?'NF '+e.nf:'',e.volumes?e.volumes+' volume(s)':'',e.obs].filter(Boolean).map(esc).join(' · ')}</span></div>`).join('')||'<span class="mut">Nenhum envio ainda.</span>'}</div>`);
+    <h2>Envios</h2><div class="card">${p.envios.map(e=>`<div style="padding:4px 0"><button class="btn ${e.fotos?'sec':'mid'} sm" data-fe="${e.id}" style="float:right" title="Foto da coleta / envio">📷 ${e.fotos||'foto da coleta'}</button><b>${brData(e.data)}</b> · ${esc(e.itens||'')}<br><span class="mut">${[e.transportadora,e.nf?'NF '+e.nf:'',e.volumes?e.volumes+' volume(s)':'',e.obs].filter(Boolean).map(esc).join(' · ')}</span></div>`).join('')||'<span class="mut">Nenhum envio ainda.</span>'}</div>`);
   $('#mx').onclick=()=>{ modal(''); render(); };
   $('#modal').querySelectorAll('[data-c][data-i]').forEach(b=>b.onclick=tenta(async()=>{ await api(`/api/pedido-itens/${b.dataset.i}/exp`,{[b.dataset.c]:+b.dataset.v}); re(); }));
   ligaEtapas($('#modal'),re,p.numero); $('#mbg>div').insertAdjacentHTML('beforeend',histPedido(p));
   $('#modal').querySelectorAll('[data-fe]').forEach(b=>b.onclick=()=>{ const e=p.envios.find(x=>x.id===+b.dataset.fe);
     modal(`<div class="row" style="justify-content:space-between"><div><h2 style="margin:0">Fotos do envio · Pedido ${esc(p.numero)}</h2><div class="mut">${brData(e.data)}${e.transportadora?' · '+esc(e.transportadora):''} · ${esc(e.itens||'')}</div></div><button class="btn sec sm" id="fv">Voltar</button></div><br><div class="card" id="fts">Carregando…</div>`);
     $('#fv').onclick=re; galeria($('#fts'),{envio_id:e.id}); });
-  $('#modal').querySelectorAll('[data-etq]').forEach(b=>b.onclick=()=>etiquetasEnvio(p.envios.find(x=>x.id===+b.dataset.etq),p));
+  $('#etqp').onclick=()=>etiquetasPedido(p);
   $('#chk').onclick=()=>imprimirCheck([p.numero]);
   $('#zip').onclick=()=>zipPedido(p);
   $('#modal').querySelectorAll('[data-fi]').forEach(b=>b.onclick=()=>{ const x=p.itens.find(i=>i.id===+b.dataset.fi);
@@ -2339,14 +2339,14 @@ const abrirExp=tenta(async numero=>{
       toast(r.completo?'Pedido completo enviado':'Envio registrado'); re(); }); };
 });
 // ===== etiqueta de envio (09/12/2026): folha A4 de 27 (3×9), uma por volume, com QR que abre o resumo do envio e a DANFE
-const etiquetasEnvio=tenta(async(e,p)=>{
-  let vol=e.volumes; if(!vol){ const v=prompt('Quantas caixas (volumes) vão nesse envio?','1'); if(v==null) return; vol=Math.max(1,parseInt(v)||1); }
+const etiquetasPedido=tenta(async p=>{
+  const v=prompt(`Pedido ${p.numero}: quantas caixas (volumes)?`,String(p.etq_volumes||1)); if(v==null) return; const vol=Math.max(1,parseInt(v)||1);
   const ini=prompt(`São ${vol} etiqueta(s). Começar em qual posição da folha? (1 a 27, conta da esquerda pra direita, de cima pra baixo)`,'1'); if(ini==null) return;
-  const r=await api(`/api/envios/${e.id}/etiqueta`,{volumes:vol}); const st=Math.min(27,Math.max(1,parseInt(ini)||1))-1;
+  const r=await api(`/api/pedidos/${encodeURIComponent(p.numero)}/etiqueta`,{volumes:vol}); const st=Math.min(27,Math.max(1,parseInt(ini)||1))-1;
   const xs=[38.8,105,171.1], ys=[24.7,55.7,86.8,117.8,148.8,179.6,210.6,241.7,272.7];
   let pags=[], cur=[];
   for(let k=1;k<=r.volumes;k++){ const pos=st+k-1, j=pos%27; if(pos>0&&j===0&&cur.length){ pags.push(cur); cur=[]; }
-    cur.push(`<div class="et" style="left:${xs[j%3]-30.5}mm;top:${ys[Math.floor(j/3)]-13}mm"><div class="qr" data-q="${esc(r.url+'?v='+k)}"></div><div class="tx"><div class="om">OMAMA</div><div class="l">PEDIDO</div><div class="n">${esc(r.pedido)}</div><div class="nf">${r.nf?'NF '+esc(r.nf):'sem NF'}</div><div class="vo">VOL ${k}/${r.volumes}</div></div></div>`); }
+    cur.push(`<div class="et" style="left:${xs[j%3]-30.5}mm;top:${ys[Math.floor(j/3)]-13}mm"><div class="qr" data-q="${esc(r.url+'?v='+k)}"></div><div class="tx"><div class="om">OMAMA</div><div class="l">PEDIDO</div><div class="n">${esc(r.pedido)}</div>${r.nf?`<div class="nf">NF ${esc(r.nf)}</div>`:''}<div class="vo">VOL ${k}/${r.volumes}</div></div></div>`); }
   pags.push(cur);
   const css=`@page{size:A4;margin:0}body{margin:0;font-family:Helvetica,Arial,sans-serif;color:#2b1f33}.pg{position:relative;width:210mm;height:297mm;overflow:hidden;page-break-after:always}.pg:last-child{page-break-after:auto}
     .et{position:absolute;width:61mm;height:26mm;display:flex;align-items:center;gap:2.5mm;box-sizing:border-box;padding:0 1mm}.qr{width:24mm;height:24mm;flex:none}.qr svg{width:24mm;height:24mm;display:block}
