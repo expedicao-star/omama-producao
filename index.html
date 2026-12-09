@@ -1009,7 +1009,7 @@ async function orcForm(id){
   app.innerHTML=`<div class="row" style="justify-content:space-between"><h2 style="margin:0">${O?'Orçamento '+O.numero:'Novo orçamento'}</h2><button class="btn sec" id="ovolta">Voltar</button></div>
   ${O&&O.status==='convertido'?`<div class="card" style="margin-top:8px">Esse orçamento já virou o pedido <b>${esc(O.pedido_numero||'')}</b>. Só dá pra ver e tirar o PDF.</div>`:''}
   <div class="card" style="margin-top:10px"><div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px">
-    <label>Cliente<div class="row" style="gap:6px;flex-wrap:nowrap"><input id="o_cli" value="${esc(cliNome)}" placeholder="Nome do cliente" style="flex:1"><button class="btn sec sm" id="ocli">${F.cliente_id?'Trocar':'Do cadastro'}</button></div></label>
+    <label style="grid-column:1/-1">Cliente<div class="row" style="gap:6px;flex-wrap:nowrap"><input id="o_cli" value="${esc(cliNome)}" placeholder="Nome do cliente" style="flex:1"><button class="btn sec sm" id="ocli">${F.cliente_id?'Trocar':'Do cadastro'}</button></div></label>
     <label>Data${inp('data','date')}</label><label>Válido até${inp('validade','date')}</label>
     <label>Prazo de entrega (dias úteis)${inp('prazo_dias','number','min="0"')}</label>
     <label>Pagamento<select id="o_forma_pagamento" style="width:100%">${FORMAS.map(f=>`<option ${F.forma_pagamento===f?'selected':''}>${f}</option>`).join('')}</select></label>
