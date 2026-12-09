@@ -2275,7 +2275,7 @@ function ligaEtapas(root,depois,numero){
   await api('/api/pedido-itens/'+id+'/etapa',{etapas:c}); toast('✓ Etapa trocada'); depois&&depois(); })); }
 const resumoUn=un=>{ const c={}; un.forEach(k=>c[k]=(c[k]||0)+1); return Object.keys(ETAPA).filter(k=>c[k]).map(k=>`<span style="color:${ETAPA[k][2]};font-weight:700">${c[k]} ${ETAPA[k][0].toLowerCase()}</span>`).join(' · '); };
 async function tExped(){
-  app.innerHTML=`<div class="row" style="justify-content:space-between"><h2 style="margin:0">Expedição · pedidos em aberto</h2><button class="btn" id="imp">Imprimir check dos marcados</button></div>
+  app.innerHTML=`<div class="row" style="justify-content:space-between"><h2 style="margin:0">Expedição · pedidos em aberto</h2><div class="row"><button class="btn" id="imp">Imprimir check dos marcados</button><button class="btn sec" id="impe">🏷 Etiquetas dos marcados</button></div></div>
     <p class="mut">Etapas das peças de cada pedido. Clique em Abrir pra conferir, embalar e registrar o envio (a peça sai do P.A.).</p><div id="el" class="vazio">Carregando…</div>`;
   const [l,cm]=await Promise.all([api('/api/pedidos'),api('/api/comercial').catch(()=>({pedidos:[]}))]);
   const CM=Object.fromEntries(cm.pedidos.map(x=>[x.numero,x]));
@@ -2289,6 +2289,7 @@ async function tExped(){
       ${CM[p.numero]?`<div style="margin-top:8px">${barraEt(CM[p.numero])}${etapasEt(CM[p.numero])}</div>`:''}</div>`}).join('')||'<div class="vazio">Nenhum pedido em aberto.</div>';
   $('#el').querySelectorAll('[data-n]').forEach(b=>b.onclick=()=>abrirExp(b.dataset.n));
   $('#imp').onclick=()=>{ const ns=[...$('#el').querySelectorAll('[data-c]:checked')].map(c=>c.dataset.c); if(!ns.length) return toast('Marque os pedidos que quer imprimir',1); imprimirCheck(ns); };
+  $('#impe').onclick=()=>{ const ns=[...$('#el').querySelectorAll('[data-c]:checked')].map(c=>c.dataset.c); if(!ns.length) return toast('Marque os pedidos que quer imprimir',1); etiquetasLote(ns); };
 }
 const abrirExp=tenta(async numero=>{
   const [p,al]=await Promise.all([api('/api/pedidos/'+encodeURIComponent(numero)),api('/api/alerta-financeiro/'+encodeURIComponent(numero)).catch(()=>null)]);
@@ -2339,6 +2340,41 @@ const abrirExp=tenta(async numero=>{
       toast(r.completo?'Pedido completo enviado':'Envio registrado'); re(); }); };
 });
 // ===== etiqueta de envio (09/12/2026): folha A4 de 27 (3×9), uma por volume, com QR que abre o resumo do envio e a DANFE
+// imprime etiquetas de 1 ou vários pedidos seguidas na mesma folha (A4 de 27, 3×9), a partir da posição st (0..26)
+async function imprimirEtqs(lista,st){
+  const xs=[38.8,105,171.1], ys=[24.7,55.7,86.8,117.8,148.8,179.6,210.6,241.7,272.7];
+  let pags=[], cur=[], pos=st;
+  for(const r of lista) for(let k=1;k<=r.volumes;k++){ const j=pos%27; if(pos>st&&j===0&&cur.length){ pags.push(cur); cur=[]; }
+    cur.push(`<div class="et" style="left:${xs[j%3]-30.5}mm;top:${ys[Math.floor(j/3)]-13}mm"><div class="qr" data-q="${esc(r.url+'?v='+k)}"></div><div class="tx"><div class="om">OMAMA</div><div class="l">PEDIDO</div><div class="n">${esc(r.pedido)}</div>${r.nf?`<div class="nf">NF ${esc(r.nf)}</div>`:''}<div class="vo">VOL ${k}/${r.volumes}</div></div></div>`); pos++; }
+  pags.push(cur);
+  const css=`@page{size:A4;margin:0}html,body{margin:0;font-family:Helvetica,Arial,sans-serif;color:#2b1f33}.pg{position:relative;width:210mm;height:297mm;overflow:hidden;page-break-after:always}.pg:last-child{page-break-after:auto}
+    .et{position:absolute;width:61mm;height:26mm;display:flex;align-items:center;gap:2.5mm;box-sizing:border-box;padding:0 1mm}.qr{width:24mm;height:24mm;flex:none}.qr svg{width:24mm;height:24mm;display:block}
+    .tx{line-height:1.05;min-width:0}.om{font-weight:900;letter-spacing:.22em;font-size:7pt;color:#6d4bd1}.l{font-size:5.5pt;letter-spacing:.12em;color:#777;margin-top:1mm}.n{font-size:15pt;font-weight:900}.nf{font-size:9pt;font-weight:700;margin-top:.5mm}.vo{font-size:11pt;font-weight:900;margin-top:.8mm}`;
+  const doc=`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Etiquetas</title><style>${css}</style></head><body>${pags.map(x=>`<div class="pg">${x.join('')}</div>`).join('')}</body></html>`;
+  // imprime por um quadro escondido (funciona no app instalado e no celular, onde abrir janela nova não é suportado)
+  const old=document.getElementById('etqFrame'); if(old) old.remove();
+  const fr=document.createElement('iframe'); fr.id='etqFrame'; fr.style.cssText='position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
+  document.body.appendChild(fr); const d=fr.contentDocument; d.open(); d.write(doc); d.close();
+  const s=d.createElement('script'); s.src='https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js';
+  await new Promise((ok,er)=>{ s.onload=ok; s.onerror=()=>er(new Error('Não carregou o gerador de QR (sem internet?)')); d.head.appendChild(s); });
+  const Q=fr.contentWindow.qrcode; d.querySelectorAll('[data-q]').forEach(x=>{ const q=Q(0,'M'); q.addData(x.dataset.q); q.make(); x.innerHTML=q.createSvgTag({cellSize:4,margin:0,scalable:true}); });
+  modal(''); await new Promise(z=>setTimeout(z,300)); fr.contentWindow.focus(); fr.contentWindow.print();
+}
+// várias de uma vez: pedidos marcados na Expedição
+const etiquetasLote=tenta(async ns=>{
+  const ps=await Promise.all(ns.map(n=>api('/api/pedidos/'+encodeURIComponent(n))));
+  const sug=p=>p.etq_volumes||p.itens.filter(i=>/^banco /i.test(i.descricao||'')).reduce((s,i)=>s+Math.round(i.qtd||0),0)||1;
+  modal(`<h2 style="margin-top:0">Etiquetas de ${ps.length} pedidos</h2>
+    <div class="card" style="padding:6px 12px">${ps.map((p,i)=>`<div class="row" style="justify-content:space-between;padding:5px 0;border-bottom:1px solid var(--line);flex-wrap:nowrap"><span><b>${esc(p.numero)}</b> · ${esc(p.cliente||'')}</span><label class="row" style="gap:6px;flex-wrap:nowrap">caixas <input type="number" min="1" max="200" data-lv="${i}" value="${sug(p)}" style="width:70px"></label></div>`).join('')}</div>
+    <div class="row" style="margin-top:10px"><div><div class="mut">Começar na posição da folha</div><input id="lqi" type="number" min="1" max="27" value="1" style="width:120px;font-size:18px"></div></div>
+    <p class="mut" style="font-size:12px">Saem seguidas na mesma folha (A4 de 27). Bancos: vale o volume de cada banco que já foi escolhido no pedido (se não escolheu, vai na ordem).</p>
+    <div class="row"><button class="btn" id="lqok">Imprimir etiquetas</button><button class="btn sec" id="mx">Cancelar</button></div>`);
+  $('#mx').onclick=()=>modal('');
+  $('#lqok').onclick=tenta(async()=>{ $('#lqok').disabled=true; const vs=[...$('#modal').querySelectorAll('[data-lv]')].map(x=>Math.max(1,parseInt(x.value)||1));
+    const rs=[]; for(let i=0;i<ps.length;i++) rs.push(await api(`/api/pedidos/${encodeURIComponent(ps[i].numero)}/etiqueta`,{volumes:vs[i]}));
+    await imprimirEtqs(rs,Math.min(27,Math.max(1,parseInt($('#lqi').value)||1))-1);
+    toast(`${rs.reduce((s,r)=>s+r.volumes,0)} etiqueta(s) de ${rs.length} pedido(s)`); });
+});
 const etiquetasPedido=tenta(async p=>{
   const marc=await api(`/api/pedidos/${encodeURIComponent(p.numero)}/caixas`).catch(()=>[]);
   const bc=[]; p.itens.filter(i=>/^banco /i.test(i.descricao||'')).forEach(i=>{ for(let k=0;k<Math.round(i.qtd||0);k++) bc.push({pi:i.id,nome:i.descricao,cx:null}); });
@@ -2354,23 +2390,7 @@ const etiquetasPedido=tenta(async p=>{
   $('#eqok').onclick=tenta(async()=>{ const vol=Math.max(1,parseInt($('#eqv').value)||1), ini=$('#eqi').value;
   const rep=bc.map(u=>u.cx).filter((c,i,a)=>a.indexOf(c)!==i); if(rep.length) throw new Error('Tem mais de um banco no Vol '+rep[0]+' — ajusta os volumes'); $('#eqok').disabled=true;
   const r=await api(`/api/pedidos/${encodeURIComponent(p.numero)}/etiqueta`,{volumes:vol,caixas:bc.map(u=>({caixa:u.cx,pedido_item_id:u.pi}))}); const st=Math.min(27,Math.max(1,parseInt(ini)||1))-1;
-  const xs=[38.8,105,171.1], ys=[24.7,55.7,86.8,117.8,148.8,179.6,210.6,241.7,272.7];
-  let pags=[], cur=[];
-  for(let k=1;k<=r.volumes;k++){ const pos=st+k-1, j=pos%27; if(pos>0&&j===0&&cur.length){ pags.push(cur); cur=[]; }
-    cur.push(`<div class="et" style="left:${xs[j%3]-30.5}mm;top:${ys[Math.floor(j/3)]-13}mm"><div class="qr" data-q="${esc(r.url+'?v='+k)}"></div><div class="tx"><div class="om">OMAMA</div><div class="l">PEDIDO</div><div class="n">${esc(r.pedido)}</div>${r.nf?`<div class="nf">NF ${esc(r.nf)}</div>`:''}<div class="vo">VOL ${k}/${r.volumes}</div></div></div>`); }
-  pags.push(cur);
-  const css=`@page{size:A4;margin:0}html,body{margin:0;font-family:Helvetica,Arial,sans-serif;color:#2b1f33}.pg{position:relative;width:210mm;height:297mm;overflow:hidden;page-break-after:always}.pg:last-child{page-break-after:auto}
-    .et{position:absolute;width:61mm;height:26mm;display:flex;align-items:center;gap:2.5mm;box-sizing:border-box;padding:0 1mm}.qr{width:24mm;height:24mm;flex:none}.qr svg{width:24mm;height:24mm;display:block}
-    .tx{line-height:1.05;min-width:0}.om{font-weight:900;letter-spacing:.22em;font-size:7pt;color:#6d4bd1}.l{font-size:5.5pt;letter-spacing:.12em;color:#777;margin-top:1mm}.n{font-size:15pt;font-weight:900}.nf{font-size:9pt;font-weight:700;margin-top:.5mm}.vo{font-size:11pt;font-weight:900;margin-top:.8mm}`;
-  const doc=`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Etiquetas pedido ${esc(r.pedido)}</title><style>${css}</style></head><body>${pags.map(x=>`<div class="pg">${x.join('')}</div>`).join('')}</body></html>`;
-  // imprime por um quadro escondido (funciona no app instalado e no celular, onde abrir janela nova não é suportado)
-  const old=document.getElementById('etqFrame'); if(old) old.remove();
-  const fr=document.createElement('iframe'); fr.id='etqFrame'; fr.style.cssText='position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
-  document.body.appendChild(fr); const d=fr.contentDocument; d.open(); d.write(doc); d.close();
-  const s=d.createElement('script'); s.src='https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js';
-  await new Promise((ok,er)=>{ s.onload=ok; s.onerror=()=>er(new Error('Não carregou o gerador de QR (sem internet?)')); d.head.appendChild(s); });
-  const Q=fr.contentWindow.qrcode; d.querySelectorAll('[data-q]').forEach(x=>{ const q=Q(0,'M'); q.addData(x.dataset.q); q.make(); x.innerHTML=q.createSvgTag({cellSize:4,margin:0,scalable:true}); });
-  modal(''); await new Promise(z=>setTimeout(z,300)); fr.contentWindow.focus(); fr.contentWindow.print();
+  await imprimirEtqs([r],st);
   toast(`${r.volumes} etiqueta(s) · QR abre ${r.url.replace(/^https?:\/\//,'')}`); });
 });
 // check por pedido (folha da prateleira, mesmo layout do PDF)
