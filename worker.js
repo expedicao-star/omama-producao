@@ -2485,18 +2485,20 @@ const app = {
               from pedido p where p.lancado=1 and p.tipo='cliente' and p.status not in ('Cancelado','Cancelada') and p.data_venda is not null
                 and not exists (select 1 from hist_venda v where cast(v.codigo as text)=p.numero)
           ) where substr(data,1,7) between ? and ?`, ini12, mes);
-        const rec = await all(DB, `select substr(quitacao,1,7) mes, sum(pago) v from fin_lancamento where tipo='R' and status<>'cancelado' and quitacao is not null and pago>0 and substr(quitacao,1,7) between ? and ? group by 1`, ini12, mes);
+        const VEN = `(l.categoria_id is null or exists (select 1 from fin_categoria c2 where c2.id=l.categoria_id and (c2.nome like '%Venda%' or c2.nome like '%Receita bruta%') and c2.nome not like '%Estorno%'))`;
+        const rec = await all(DB, `select substr(l.quitacao,1,7) mes, sum(l.pago) v from fin_lancamento l where l.tipo='R' and l.status<>'cancelado' and l.quitacao is not null and l.pago>0 and ${VEN} and substr(l.quitacao,1,7) between ? and ? group by 1`, ini12, mes);
         const recCat = await all(DB, `select coalesce(c.nome,'Sem categoria') nome, sum(l.pago) v from fin_lancamento l left join fin_categoria c on c.id=l.categoria_id
-            where l.tipo='R' and l.status<>'cancelado' and l.pago>0 and l.quitacao between ? and ? group by 1 order by 2 desc`, iniMes, fimMes + ' 99');
+            where l.tipo='R' and l.status<>'cancelado' and l.pago>0 and ${VEN} and l.quitacao between ? and ? group by 1 order by 2 desc`, iniMes, fimMes + ' 99');
         const ab = await one(DB, `select
             coalesce(sum(case when vencimento between ? and ? and vencimento>=? then valor-pago end),0) a_vencer_mes,
             coalesce(sum(case when vencimento between ? and ? and vencimento<? then valor-pago end),0) vencido_mes,
             coalesce(sum(case when vencimento<? then valor-pago end),0) vencido_total
-          from fin_lancamento where tipo='R' and status<>'cancelado' and valor-pago>0.009`, iniMes, fimMes, hoje, iniMes, fimMes, hoje, hoje);
-        const prox = await all(DB, `select substr(vencimento,1,7) mes, sum(valor-pago) v from fin_lancamento where tipo='R' and status<>'cancelado' and valor-pago>0.009 and vencimento>? and vencimento<=? group by 1 order by 1`, fimMes, fim3);
+          from fin_lancamento l where tipo='R' and status<>'cancelado' and valor-pago>0.009 and ${VEN}`, iniMes, fimMes, hoje, iniMes, fimMes, hoje, hoje);
+        const prox = await all(DB, `select substr(vencimento,1,7) mes, sum(valor-pago) v from fin_lancamento l where tipo='R' and status<>'cancelado' and valor-pago>0.009 and ${VEN} and vencimento>? and vencimento<=? group by 1 order by 1`, fimMes, fim3);
+        const ult = await one(DB, `select max(quitacao) q from fin_lancamento where tipo='R' and pago>0`).catch(() => ({}));
         const orc = await all(DB, `select o.status, count(*) n, sum((select coalesce(sum(x.qtd*coalesce(x.preco,0)*(1-coalesce(x.desconto,0)/100.0)),0) from orcamento_item x where x.orcamento_id=o.id) - coalesce(o.desconto,0) + coalesce(o.frete,0)) v
             from orcamento o where o.status in ('aberto','enviado','aprovado') group by 1`).catch(() => []);
-        return json(req, { mes, hoje, ini12, vendas, recebido: rec, recebido_categoria: recCat, a_receber: { ...ab, proximos: prox }, orcamentos: orc });
+        return json(req, { mes, hoje, ini12, ult_recebimento: ult && ult.q, vendas, recebido: rec, recebido_categoria: recCat, a_receber: { ...ab, proximos: prox }, orcamentos: orc });
       }
 
       // ---------- fotos (guardadas no banco já reduzidas pelo navegador)
