@@ -861,8 +861,8 @@ async function envioPublico(env, token, danfe, url) {
       await DB.prepare(`update ${tab} set nfe_sensio_id=?${tab === 'pedido' ? ', nf_sensio=?' : ''} where id=?`).bind(...(tab === 'pedido' ? [n.id, n.nNF, e.id] : [n.id, e.id])).run();
     }
   }
-  if (danfe) {
-    if (!e.nfe_sensio_id) return html('<div class="c">A nota fiscal desse pedido ainda não foi emitida.</div>', 404);
+  if (danfe) { // 09/12: o Emanuel tirou a DANFE da página (ela já vai impressa com a carga)
+    return html('<div class="c">Página não disponível.</div>', 404);
     const r = await fetch('https://app.sensio.com.br/api/nfes/danfe/' + e.nfe_sensio_id, { headers: { Authorization: 'Bearer ' + env.SENSIO_API_KEY } });
     if (!r.ok) return html('<div class="c">Não consegui baixar a DANFE agora. Tenta de novo em 1 minuto.</div>', 502);
     return new Response(r.body, { headers: { 'Content-Type': 'application/pdf', 'Content-Disposition': `inline; filename="DANFE_NF${String(e.nf || '').replace(/\W/g, '')}_pedido${e.numero}.pdf"`, 'Cache-Control': 'private, max-age=600' } });
@@ -871,12 +871,16 @@ async function envioPublico(env, token, danfe, url) {
     ? DB.prepare('select cast(ei.qtd as int) qtd, pi.descricao from envio_item ei join pedido_item pi on pi.id=ei.pedido_item_id where ei.envio_id=? order by pi.id').bind(e.id)
     : DB.prepare('select cast(qtd as int) qtd, descricao from pedido_item where pedido_id=? order by id').bind(e.pedido_id)).all()).results || [];
   const v = Number(url.searchParams.get('v')) || 0, d = s => s ? s.slice(8, 10) + '/' + s.slice(5, 7) + '/' + s.slice(0, 4) : '';
+  // bancos: 1 banco por caixa (a ordem não importa) → a caixa N mostra o N-ésimo banco do pedido
+  const bancos = []; itens.filter(i => /^banco /i.test(i.descricao || '')).forEach(i => { for (let k = 0; k < i.qtd; k++) bancos.push(i.descricao); });
+  const naCaixa = v && bancos[v - 1] ? bancos[v - 1] : null;
   return html(`${v && e.volumes ? `<div class="vol">Volume ${v} de ${e.volumes}</div>` : ''}
+    ${naCaixa ? `<div class="c" style="border:2px solid #6d4bd1"><div class="k">Nessa caixa</div><div class="v" style="margin-bottom:0">1 × ${escH(naCaixa)}</div></div>` : ''}
     <div class="c"><div class="k">Pedido</div><div class="v">${escH(e.numero)}</div><div class="k">Cliente</div><div class="v">${escH(e.cliente || '')}${e.cidade ? `<div class="m">${escH(e.cidade)}${e.uf ? '/' + escH(e.uf) : ''}</div>` : ''}</div>
       <div class="k">Nota fiscal</div><div class="v">${e.nf ? 'NF ' + escH(e.nf) : '<span class="m">NF ainda não emitida</span>'}</div>
       ${e.data || e.transportadora || e.volumes ? `<div class="k">Envio</div><div class="v" style="font-size:16px">${[e.data ? d(e.data) : '', e.transportadora ? escH(e.transportadora) : '', e.volumes ? e.volumes + ' volume' + (e.volumes > 1 ? 's' : '') : ''].filter(Boolean).join(' · ')}</div>` : ''}
-      ${itens.length ? `<div class="k">Peças</div><ul style="padding-left:18px;margin:6px 0 0">${itens.map(i => `<li>${i.qtd} × ${escH(i.descricao)}</li>`).join('')}</ul>` : ''}</div>
-    ${e.nfe_sensio_id ? `<a class="b" href="/e/${escH(token)}/danfe">Baixar DANFE (PDF)</a>` : ''}`);
+      ${itens.length ? `<div class="k">${naCaixa ? 'Pedido completo' : 'Peças'}</div><ul style="padding-left:18px;margin:6px 0 0">${itens.map(i => `<li>${i.qtd} × ${escH(i.descricao)}</li>`).join('')}</ul>` : ''}</div>
+    `);
 }
 const app = {
   async scheduled(ev, env, ctx) { ctx.waitUntil(finSyncSensio(env.DB, env, 20).catch(e => console.log('fin sync sensio: ' + (e && e.message)))); ctx.waitUntil(driveFotos(env.DB, null, 10).catch(e => console.log('drive fotos: ' + (e && e.message)))); },
