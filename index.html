@@ -2643,10 +2643,10 @@ async function tPonto(){
     let r=null; try{ r=await faceLer($('#pfv')); }catch(e){}
     if(r){ ultRosto=Date.now(); if(ocioso) setOcioso(false); } else if(!ocioso&&Date.now()-ultRosto>20000) setOcioso(true);
     if(ocioso){ PT_LOOP=setTimeout(passo,1000); return; }
-    let nome=''; if(r&&r.tam>=0.18){ let bb=null; for(const x of ROST){ const d=faceDist(r.descritor,x.d); if(!bb||d<bb.d) bb={id:x.funcionario_id,d}; } if(bb&&bb.d<=0.45){ const pp=Q.pessoas.find(x=>x.id===bb.id); nome=pp?pp.nome:''; } }
+    let nome=''; if(r&&r.tam>=PT_PERTO){ let bb=null; for(const x of ROST){ const d=faceDist(r.descritor,x.d); if(!bb||d<bb.d) bb={id:x.funcionario_id,d}; } if(bb&&bb.d<=0.45){ const pp=Q.pessoas.find(x=>x.id===bb.id); nome=pp?pp.nome:''; } }
     faceCaixa($('#pfv'),r,nome);
     if(!r){ cand=null; seguidos=0; msg('Olhe para a câmera'); }
-    else if(r.tam<0.18){ cand=null; seguidos=0; msg('Chegue mais perto','midc'); }
+    else if(r.tam<PT_PERTO){ cand=null; seguidos=0; msg('Chegue mais perto','midc'); }
     else { let best=null; for(const x of ROST){ const d=faceDist(r.descritor,x.d); if(!best||d<best.d) best={id:x.funcionario_id,d}; }
       if(!best||best.d>0.45){ cand=null; seguidos=0; msg('Rosto não reconhecido. Fique de frente, com luz no rosto.','midc'); }
       else if(recente[best.id]&&Date.now()-recente[best.id]<60000){ msg('Ponto já batido agora há pouco ✓','ok'); }
@@ -2709,6 +2709,7 @@ function ptCodigo(p, dados, enviar, depois){
     catch(e){ enviando=false; cod=''; dots(); if(e.message!=='401') toast(e.message,1); } });
 }
 const PT_VIRAR=false; // prova de vida (virar o rosto): true liga de novo
+const PT_PERTO=0.26; // 09/12: só bate de perto (rosto >= 26% da largura da câmera; antes 0.18 batia de longe sem querer). Batidas normais medidas: 28% a 85%
 function ptConfirmaRosto(p, descritor, video, depois, fotoPronta, vivo){
   let n=1, t=null, foi=false; const foto=fotoPronta||fotoDe(video);
   modal(`<div class="pok"><div style="font-size:34px;font-weight:800">${esc(p.nome)}</div><p style="font-size:20px;margin:6px 0 18px">Vai bater: <b>${esc(p.proxima)}</b>${vivo?`<br><span class="mut" style="font-size:13px">conferência de rosto real: ${vivo.real} / ${vivo.live}</span>`:''}</p>
