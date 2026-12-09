@@ -144,7 +144,7 @@ const brHora = s => s ? new Date(s.replace(' ','T')+'Z').toLocaleString('pt-BR',
 const dur = m => { m=Math.round(m||0); if(m<60) return m+' min'; const h=Math.floor(m/60); if(h<48) return h+'h'+String(m%60).padStart(2,'0'); return fmt(m/1440,1)+' dias'; };
 const decorrido = o => (o.minutos||0) + (o.status==='produzindo'&&o.inicio_atual ? Math.max(0,(Date.now()-Date.parse(o.inicio_atual.replace(' ','T')+'Z'))/6e4) : 0);
 let B = null; const S = { tab:'fila', setor:3, busca:'', dep:11, per:'semana', dia:null, defHist:false };
-try{ const a=localStorage.getItem('aba'); if(['painel','fila','ops','ped','exp','pcp','itens','estoque','ent','inv','defeitos','func','assid','rel','sem','usu','perm','efic','qual','fin','cli','ins','com','com_acomp','mapa','apont','custo','ponto','pontoadm'].includes(a)) S.tab=a; }catch(e){}
+try{ const a=localStorage.getItem('aba'); if(['painel','fila','ops','ped','exp','pcp','itens','estoque','ent','inv','defeitos','func','assid','rel','sem','usu','perm','efic','qual','fin','cli','ins','com','com_acomp','orc','precos','mapa','apont','custo','ponto','pontoadm'].includes(a)) S.tab=a; }catch(e){}
 
 function toast(msg, err){ const t=$('#toast'); t.textContent=msg; t.className='toast'+(err?' err':''); t.style.display='block'; clearTimeout(t._t); t._t=setTimeout(()=>t.style.display='none',2800); }
 async function api(path, body){
@@ -232,11 +232,11 @@ function boasVindas(){
   setTimeout(()=>b.onclick(),6000);
 }
 // ===== menu lateral em grupos que abrem e fecham (igual Sensio)
-const MENU=[['Comercial',[['com','◆','Fila de pedidos'],['ped','✉','Pedidos'],['cli','☺','Clientes'],['exp','⇪','Expedição'],['com_acomp','☎','Acompanhamento cliente']]],['Produção',[['hoje','☀','Hoje'],['painel','◉','Painel'],['mapa','⇢','Mapa da fábrica'],['custo','$','Custo e output'],['fila','⚒','Setores'],['ops','▦','OPs'],['qual','★','Qualidade']]],['Estoque',[['estoque','▤','Estoque'],['ent','⇩','Entrada de madeira'],['mp','▣','Madeira (MP)'],['inv','☑','Inventário'],['ins','◍','Insumos'],['defeitos','⚠','Defeitos'],['itens','◫','Itens']]],['Pessoas',[['func','☺','Funcionários'],['ponto','⏱','Relógio de ponto'],['pontoadm','◷','Ponto e banco de horas'],['assid','✓','Assiduidade']]],['Relatórios',[['rel','▮▮','Produção'],['apont','?','Apontamentos estranhos'],['efic','↗','Eficiência'],['sem','▤','Semana']]]];
+const MENU=[['Comercial',[['com','◆','Fila de pedidos'],['ped','✉','Pedidos'],['cli','☺','Clientes'],['exp','⇪','Expedição'],['com_acomp','☎','Acompanhamento cliente'],['orc','✍','Orçamentos'],['precos','%','Tabela de preços']]],['Produção',[['hoje','☀','Hoje'],['painel','◉','Painel'],['mapa','⇢','Mapa da fábrica'],['custo','$','Custo e output'],['fila','⚒','Setores'],['ops','▦','OPs'],['qual','★','Qualidade']]],['Estoque',[['estoque','▤','Estoque'],['ent','⇩','Entrada de madeira'],['mp','▣','Madeira (MP)'],['inv','☑','Inventário'],['ins','◍','Insumos'],['defeitos','⚠','Defeitos'],['itens','◫','Itens']]],['Pessoas',[['func','☺','Funcionários'],['ponto','⏱','Relógio de ponto'],['pontoadm','◷','Ponto e banco de horas'],['assid','✓','Assiduidade']]],['Relatórios',[['rel','▮▮','Produção'],['apont','?','Apontamentos estranhos'],['efic','↗','Eficiência'],['sem','▤','Semana']]]];
 const MENU_FIN=[['Financeiro',[['resumo','◉','Resumo'],['cob','☎','Cobrança'],['lanc','☰','Lançamentos'],['fluxo','↗','Fluxo de caixa'],['dre','▤','DRE'],['conc','⇆','Conciliação'],['cad','◫','Contas e categorias']]]];
 const MENU_PERM=[['Comercial',[['com','◆','Fila de pedidos (mudar ordem e prazo), acompanhamento e estoque pra venda'],['ped','✉','Pedidos e clientes'],['exp','⇪','Expedição']]],...MENU.slice(1).map(([g,its])=>[g,its.filter(x=>!['mapa','apont','custo','mp','hoje'].includes(x[0])).map(x=>x[0]==='ponto'?['ponto','⏱','Relógio de ponto (tablet de bater ponto)']:x[0]==='pontoadm'?['pontoadm','◷','Ponto e banco de horas (ver batidas, fotos, espelho, liberar saída, configurar)']:x)]),['Financeiro',[['fin','$','Financeiro (tudo)']]]];
 let fechados=[]; try{ fechados=JSON.parse(ls.get('menuFechado')||'[]'); }catch(e){}
-const pode=t=>!!EU&&(['ponto','pontoadm'].includes(t)?!!(EU.admin||(EU.permissoes||[]).includes(t)):((/^com_/.test(t)&&(t='com'),t==='mapa'&&(t='painel'),t==='apont'&&(t='_admin'),t==='custo'&&(t='rel'),t==='cli'&&(t='ped'),t==='ins'&&(t='estoque'),t==='mp'&&(t='estoque'),t==='hoje'&&(t='painel'),EU.admin||(['usu','perm'].includes(t)?false:(EU.permissoes||[]).includes(t)))));
+const pode=t=>!!EU&&(['ponto','pontoadm'].includes(t)?!!(EU.admin||(EU.permissoes||[]).includes(t)):((/^com_/.test(t)&&(t='com'),t==='mapa'&&(t='painel'),t==='apont'&&(t='_admin'),t==='custo'&&(t='rel'),t==='cli'&&(t='ped'),(t==='orc'||t==='precos')&&(t='ped'),t==='ins'&&(t='estoque'),t==='mp'&&(t='estoque'),t==='hoje'&&(t='painel'),EU.admin||(['usu','perm'].includes(t)?false:(EU.permissoes||[]).includes(t)))));
 function menu(){
   if(S.tab==='fin') S.tab='painel'; // financeiro fica no Sensio (30/11/2026)
   const fin=false; document.body.classList.toggle('fin',fin); if(fin&&!S.fsub) S.fsub=ls.get('fsub')||'resumo';
@@ -259,7 +259,7 @@ function menu(){
 }
 $('#hamb').onclick=()=>document.body.classList.toggle('menu');
 $('#sideBg').onclick=()=>document.body.classList.remove('menu');
-function render(){ if(!B) return; modal(''); if(!pode(S.tab)){ app.innerHTML='<div class="card vazio">Você ainda não tem acesso a nenhuma tela. Peça ao administrador para liberar em Permissões.</div>'; return; } ({perm:tPerm, painel:()=>tPainel(document.body.classList.contains('tv')), pcp:tPcp, ent:tEntrada, sem:tSemana, usu:tUsuarios, fila:tFila, ops:tOps, ped:tComercial, exp:tExped, itens:tItens, estoque:tEstoque, inv:tInvent, defeitos:tDefeitos, func:tFuncionarios, assid:tAssid, rel:tRel, efic:tEfic, qual:tQual, fin:tFin, cli:tClientes, ins:tInsumos, mapa:tMapa, apont:tApont, custo:tCusto, mp:tMP, hoje:tHoje, ponto:tPonto, pontoadm:tPontoAdm, com:tFilaPed, com_acomp:tComercial, com_est:tComercial})[S.tab](); }
+function render(){ if(!B) return; modal(''); if(!pode(S.tab)){ app.innerHTML='<div class="card vazio">Você ainda não tem acesso a nenhuma tela. Peça ao administrador para liberar em Permissões.</div>'; return; } ({perm:tPerm, painel:()=>tPainel(document.body.classList.contains('tv')), pcp:tPcp, ent:tEntrada, sem:tSemana, usu:tUsuarios, fila:tFila, ops:tOps, ped:tComercial, exp:tExped, itens:tItens, estoque:tEstoque, inv:tInvent, defeitos:tDefeitos, func:tFuncionarios, assid:tAssid, rel:tRel, efic:tEfic, qual:tQual, fin:tFin, cli:tClientes, ins:tInsumos, mapa:tMapa, apont:tApont, custo:tCusto, mp:tMP, hoje:tHoje, ponto:tPonto, pontoadm:tPontoAdm, com:tFilaPed, com_acomp:tComercial, orc:tOrc, precos:tPrecos, com_est:tComercial})[S.tab](); }
 setInterval(()=>{ $('#relogio').textContent=new Date().toLocaleString('pt-BR',{weekday:'short',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}); document.querySelectorAll('[data-tempo]').forEach(el=>{ const o=JSON.parse(el.dataset.tempo); el.textContent=dur(decorrido(o)); }); }, 15000);
 
 // ===== ações de operação (usadas na fila e na OP)
@@ -908,16 +908,16 @@ function comPedidos(d,P){
 // ===== Lançar / editar pedido (como no Sensio): cliente, peças com preço, desconto, frete, parcelas → Financeiro
 const brl2 = v => Number(v||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
 const FORMAS = ['PIX','Boleto','Cartão de crédito','Transferência','Link de pagamento','Dinheiro'];
-async function pedidoForm(numero){
+async function pedidoForm(numero,pre){
   const [fb, P] = await Promise.all([api('/api/pedidos/form-base'), numero?api('/api/pedidos/'+encodeURIComponent(numero)+'/form'):Promise.resolve(null)]);
   const F = P ? {...P, itens:P.itens.map(x=>({...x})), parcelas:P.parcelas.map(x=>({vencimento:x.vencimento,valor:x.valor,pago:x.pago}))}
-    : {data_venda:fb.hoje, tipo:'cliente', prioridade:1, frete:0, desconto:0, forma_pagamento:'PIX', categoria_id:(fb.categorias.find(c=>/B2B/.test(c.nome))||fb.categorias[0]||{}).id, itens:[], parcelas:[]};
+    : {data_venda:fb.hoje, tipo:'cliente', prioridade:1, frete:0, desconto:0, forma_pagamento:'PIX', categoria_id:(fb.categorias.find(c=>/B2B/.test(c.nome))||fb.categorias[0]||{}).id, itens:[], parcelas:[], ...(pre||{})};
   let cliNome = F.cliente||'';
   const travado = F.parcelas.some(x=>x.pago>0);
   const sub = ()=>F.itens.reduce((s,x)=>s+(+x.qtd||0)*(+x.preco||0)*(1-(+x.desconto||0)/100),0);
   const total = ()=>Math.round((sub()-(+F.desconto||0)+(+F.frete||0))*100)/100;
   const inp=(k,t='text',extra='')=>`<input id="f_${k}" type="${t}" value="${esc(F[k]??'')}" ${extra} style="width:100%">`;
-  app.innerHTML=`<div class="row" style="justify-content:space-between"><h2 style="margin:0">${P?'Editar pedido '+esc(P.numero):'Novo pedido'}</h2><button class="btn sec" id="fvolta">Voltar</button></div>
+  app.innerHTML=`<div class="row" style="justify-content:space-between"><h2 style="margin:0">${P?'Editar pedido '+esc(P.numero):'Novo pedido'+(pre&&pre.orcamento_numero?' · do orçamento '+pre.orcamento_numero:'')}</h2><button class="btn sec" id="fvolta">Voltar</button></div>
   <div class="card" style="margin-top:10px"><div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px">
     ${P?'':`<label>Nº do pedido <span class="mut">(o do Sensio)</span><input id="f_num" inputmode="numeric" placeholder="ex.: ${esc(fb.proximo)}" style="width:100%"></label>`}
     <label>Cliente<div class="row" style="gap:6px;flex-wrap:nowrap"><input id="f_cli" value="${esc(cliNome)}" placeholder="Nome do cliente" style="flex:1"><button class="btn sec sm" id="fcli">${F.cliente_id||cliNome?'Trocar':'Escolher'}</button></div></label>
@@ -970,9 +970,123 @@ async function pedidoForm(numero){
   $('#fsalva').onclick=tenta(async()=>{ pega(); const nn=P?null:($('#f_num').value||'').trim(); if(!P&&!/^\d+$/.test(nn)) return toast('Coloque o número do pedido (o mesmo do Sensio)',1);
     if($('#f_cli').value.trim()!==cliNome){ cliNome=$('#f_cli').value.trim(); F.cliente_id=null; } if(!cliNome) return toast('Coloque o cliente',1); if(!F.itens.length) return toast('Coloque pelo menos uma peça',1);
     const r=await api('/api/pedidos/salvar',{...F, numero:P?P.numero:null, numero_novo:nn, cliente:cliNome, itens:F.itens.map(x=>({id:x.id,item_id:x.item_id,qtd:x.qtd,preco:x.preco,desconto:x.desconto})), parcelas:undefined});
+    if(pre&&pre.orcamento_id) await api(`/api/orcamentos/${pre.orcamento_id}/status`,{status:'convertido',pedido_numero:r.numero}).catch(()=>null);
     toast('✓ Pedido '+r.numero+(P?' salvo':' lançado')); if(r.avisos&&r.avisos.length) setTimeout(()=>toast(r.avisos.join(' · '),1),2900);
     render(); setTimeout(()=>abrirPedido(r.numero),300); });
   desIt(); desPar();
+}
+// ===== Orçamentos e Tabela de preços (09/12/2026)
+const ORC_ST={aberto:['Aberto','#8a7fa8'],enviado:['Enviado','#3b82c4'],aprovado:['Aprovado','#16A34A'],recusado:['Recusado','#b04545'],convertido:['Virou pedido','#6d4bd1']};
+const orcTot=o=>{ const s=(o.itens||[]).reduce((a,x)=>a+(+x.qtd||0)*(+x.preco||0)*(1-(+x.desconto||0)/100),0); return {sub:s,total:Math.round((s-(+o.desconto||0)+(+o.frete||0))*100)/100}; };
+async function tOrc(){
+  const l=await api('/api/orcamentos'); S.ofil=S.ofil||'todos';
+  const vis=l.filter(o=>S.ofil==='todos'||o.status===S.ofil);
+  const cnt=k=>l.filter(o=>o.status===k).length;
+  app.innerHTML=`<div class="row" style="justify-content:space-between"><h2 style="margin:0">Orçamentos</h2><button class="btn" id="onovo">+ Novo orçamento</button></div>
+    <div class="row" style="gap:6px;margin:10px 0">${[['todos','Todos ('+l.length+')'],...Object.entries(ORC_ST).map(([k,[n]])=>[k,n+' ('+cnt(k)+')'])].map(([k,n])=>`<button class="st ${S.ofil===k?'on blue':''}" data-of="${k}">${n}</button>`).join('')}</div>
+    ${vis.map(o=>{ const [sn,sc]=ORC_ST[o.status]||[o.status,'#888']; const venc=o.validade&&o.validade<hojeISO()&&['aberto','enviado'].includes(o.status);
+      return `<div class="card" style="margin-bottom:8px;border-left:5px solid ${sc}"><div class="row" style="justify-content:space-between;gap:8px">
+        <div style="min-width:0"><b style="font-size:16px">Orçamento ${o.numero}</b> · ${esc(o.cliente||'')} <span class="tag" style="background:${sc};color:#fff">${sn}</span>${o.pedido_numero?` <span class="link" data-ped="${esc(o.pedido_numero)}">pedido ${esc(o.pedido_numero)}</span>`:''}
+          <div class="mut" style="font-size:13px">${brData(o.data)} · ${o.n_itens} peça(s)${o.validade?' · válido até '+brData(o.validade):''}${venc?' <b class="bad">· vencido</b>':''}${o.vendedor?' · '+esc(o.vendedor):''}</div></div>
+        <div style="font-size:18px;font-weight:800;white-space:nowrap">${brl2(o.total)}</div></div>
+        <div class="row" style="gap:6px;margin-top:8px"><button class="btn sec sm" data-oa="${o.id}">Abrir</button><button class="btn sec sm" data-opdf="${o.id}">PDF</button>
+          ${o.status!=='convertido'?`<select data-ost="${o.id}" class="sm">${Object.entries(ORC_ST).filter(([k])=>k!=='convertido').map(([k,[n]])=>`<option value="${k}" ${o.status===k?'selected':''}>${n}</option>`).join('')}</select><button class="btn sm" data-oped="${o.id}">Virar pedido</button>`:''}</div></div>`; }).join('')||'<div class="card vazio">Nenhum orçamento aqui.</div>'}`;
+  $('#onovo').onclick=()=>orcForm();
+  app.querySelectorAll('[data-of]').forEach(b=>b.onclick=()=>{ S.ofil=b.dataset.of; tOrc(); });
+  app.querySelectorAll('[data-oa]').forEach(b=>b.onclick=()=>orcForm(+b.dataset.oa));
+  app.querySelectorAll('[data-opdf]').forEach(b=>b.onclick=tenta(async()=>orcPdf(await api('/api/orcamentos/'+b.dataset.opdf))));
+  app.querySelectorAll('[data-ped]').forEach(b=>b.onclick=()=>abrirPedido(b.dataset.ped));
+  app.querySelectorAll('[data-ost]').forEach(s=>s.onchange=tenta(async()=>{ await api(`/api/orcamentos/${s.dataset.ost}/status`,{status:s.value}); toast('✓ '+ORC_ST[s.value][0]); tOrc(); }));
+  app.querySelectorAll('[data-oped]').forEach(b=>b.onclick=tenta(async()=>{ const o=await api('/api/orcamentos/'+b.dataset.oped);
+    pedidoForm(null,{orcamento_id:o.id, orcamento_numero:o.numero, cliente_id:o.cliente_id, cliente:o.cliente, vendedor:o.vendedor, desconto:o.desconto||0, frete:o.frete||0, forma_pagamento:o.forma_pagamento||'PIX', obs:o.obs||'',
+      itens:o.itens.filter(x=>x.item_id).map(x=>({item_id:x.item_id, descricao:x.descricao, codigo:x.codigo, qtd:x.qtd, preco:x.preco, desconto:x.desconto}))}); }));
+}
+async function orcForm(id){
+  const O=id?await api('/api/orcamentos/'+id):null, hj=hojeISO(), v15=new Date(Date.now()+15*864e5).toISOString().slice(0,10);
+  const F=O?{...O,itens:O.itens.map(x=>({...x}))}:{data:hj, validade:v15, prazo_dias:30, forma_pagamento:'PIX', desconto:0, frete:0, itens:[], cliente:''};
+  let cliNome=F.cliente||'';
+  const inp=(k,t='text',ex='')=>`<input id="o_${k}" type="${t}" value="${esc(F[k]??'')}" ${ex} style="width:100%">`;
+  app.innerHTML=`<div class="row" style="justify-content:space-between"><h2 style="margin:0">${O?'Orçamento '+O.numero:'Novo orçamento'}</h2><button class="btn sec" id="ovolta">Voltar</button></div>
+  ${O&&O.status==='convertido'?`<div class="card" style="margin-top:8px">Esse orçamento já virou o pedido <b>${esc(O.pedido_numero||'')}</b>. Só dá pra ver e tirar o PDF.</div>`:''}
+  <div class="card" style="margin-top:10px"><div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px">
+    <label>Cliente<div class="row" style="gap:6px;flex-wrap:nowrap"><input id="o_cli" value="${esc(cliNome)}" placeholder="Nome do cliente" style="flex:1"><button class="btn sec sm" id="ocli">${F.cliente_id?'Trocar':'Do cadastro'}</button></div></label>
+    <label>Data${inp('data','date')}</label><label>Válido até${inp('validade','date')}</label>
+    <label>Prazo de entrega (dias úteis)${inp('prazo_dias','number','min="0"')}</label>
+    <label>Pagamento<select id="o_forma_pagamento" style="width:100%">${FORMAS.map(f=>`<option ${F.forma_pagamento===f?'selected':''}>${f}</option>`).join('')}</select></label>
+    <label>Vendedor / especificador${inp('vendedor')}</label></div></div>
+  <h2>Peças</h2><div class="card" style="overflow-x:auto"><table><tr><th>Peça</th><th class="n">Qtd</th><th class="n">Preço un.</th><th class="n">Desc. %</th><th class="n">Total</th><th></th></tr><tbody id="oit"></tbody></table>
+    <div class="row" style="margin-top:8px"><input id="obus" placeholder="Buscar peça (nome ou código) · o preço vem da Tabela de preços" style="flex:1"></div><div id="ores" class="grid" style="margin-top:6px;max-height:34vh;overflow:auto"></div></div>
+  <div class="card" style="margin-top:10px"><div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px">
+    <label>Desconto no total (R$)${inp('desconto','number','step="0.01" min="0"')}</label><label>Frete (R$)${inp('frete','number','step="0.01" min="0"')}</label></div>
+    <div id="otot" style="font-size:18px;margin-top:10px"></div></div>
+  <h2>Observações <span class="mut" style="font-size:12px;text-transform:none;letter-spacing:0">(saem no PDF)</span></h2><textarea id="o_obs" rows="3" style="width:100%">${esc(F.obs||'')}</textarea>
+  <br><br><div class="row"><button class="btn" id="osalva">Salvar</button><button class="btn sec" id="osalpdf">Salvar e gerar PDF</button><button class="btn sec" id="ocanc">Cancelar</button></div><br>`;
+  const pega=()=>['data','validade','prazo_dias','forma_pagamento','vendedor','desconto','frete','obs'].forEach(k=>{ const e=$('#o_'+k); if(e) F[k]=e.value; });
+  const desTot=()=>{ pega(); const t=orcTot(F); $('#otot').innerHTML=`Peças <b>${brl2(t.sub)}</b>${+F.desconto?` · desconto <b>−${brl2(F.desconto)}</b>`:''}${+F.frete?` · frete <b>${brl2(F.frete)}</b>`:''} · <b style="font-size:22px">Total ${brl2(t.total)}</b>`; };
+  const desIt=()=>{ $('#oit').innerHTML=F.itens.map((x,i)=>`<tr><td>${esc(x.descricao)}<br><span class="mut" style="font-size:12px">${esc(x.codigo||'')}</span></td>
+      <td class="n"><input type="number" min="1" data-q="${i}" value="${x.qtd}" style="width:64px;text-align:right"></td><td class="n"><input type="number" step="0.01" min="0" data-p="${i}" value="${x.preco??''}" style="width:104px;text-align:right"></td>
+      <td class="n"><input type="number" step="0.1" min="0" max="100" data-d="${i}" value="${x.desconto||''}" style="width:64px;text-align:right"></td><td class="n">${brl2((+x.qtd||0)*(+x.preco||0)*(1-(+x.desconto||0)/100))}</td>
+      <td><button class="btn sec sm" data-x="${i}">✕</button></td></tr>`).join('')||'<tr><td colspan="6" class="vazio">Nenhuma peça ainda. Busque abaixo.</td></tr>';
+    const up=(sel,k)=>$('#oit').querySelectorAll(sel).forEach(e=>e.onchange=()=>{ F.itens[+e.dataset[k]][{q:'qtd',p:'preco',d:'desconto'}[k]]=+e.value; desIt(); });
+    up('[data-q]','q'); up('[data-p]','p'); up('[data-d]','d');
+    $('#oit').querySelectorAll('[data-x]').forEach(b=>b.onclick=()=>{ F.itens.splice(+b.dataset.x,1); desIt(); }); desTot(); };
+  let t; const busca=async()=>{ const q=$('#obus').value.trim(); if(!q){ $('#ores').innerHTML=''; return; }
+    const l=await api('/api/itens?tipo=Produto&q='+encodeURIComponent(q));
+    $('#ores').innerHTML=l.filter(i=>i.ativo).slice(0,40).map(i=>`<div class="chip" data-add="${i.id}">${esc(i.nome)}<small>${i.codigo} · ${i.preco?brl2(i.preco):'<b class="bad">sem preço</b>'}${i.saldo_pa>0?' · tem '+i.saldo_pa+' pronta(s)':''}</small></div>`).join('')||'<span class="mut">Nada</span>';
+    $('#ores').querySelectorAll('[data-add]').forEach(c=>c.onclick=()=>{ const i=l.find(x=>x.id===+c.dataset.add); F.itens.push({item_id:i.id, descricao:i.nome, codigo:i.codigo, qtd:1, preco:i.preco||0, desconto:0}); $('#obus').value=''; $('#ores').innerHTML=''; desIt(); }); };
+  $('#obus').oninput=()=>{ clearTimeout(t); t=setTimeout(busca,300); };
+  app.querySelectorAll('input[id^="o_"],select[id^="o_"]').forEach(e=>e.addEventListener('input',desTot));
+  $('#ocli').onclick=tenta(async()=>{ const cid=await escolherCliente(''); if(!cid) return; const c=await api('/api/clientes/'+cid); F.cliente_id=cid; cliNome=c.nome; $('#o_cli').value=c.nome; if(!$('#o_vendedor').value&&c.vendedor) $('#o_vendedor').value=c.vendedor; });
+  $('#ovolta').onclick=$('#ocanc').onclick=()=>render();
+  const salvar=async()=>{ pega(); if($('#o_cli').value.trim()!==cliNome){ cliNome=$('#o_cli').value.trim(); F.cliente_id=null; }
+    if(!cliNome) throw new Error('Coloque o cliente'); if(!F.itens.length) throw new Error('Coloque pelo menos uma peça');
+    const r=await api('/api/orcamentos/salvar',{...F, id:O?O.id:null, cliente:cliNome, itens:F.itens.map(x=>({item_id:x.item_id,descricao:x.descricao,qtd:x.qtd,preco:x.preco,desconto:x.desconto}))});
+    toast('✓ Orçamento '+r.numero+' salvo'); return r; };
+  $('#osalva').onclick=tenta(async()=>{ await salvar(); render(); });
+  $('#osalpdf').onclick=tenta(async()=>{ const r=await salvar(); orcPdf(await api('/api/orcamentos/'+r.id)); render(); });
+  if(O&&O.status==='convertido') app.querySelectorAll('#osalva,#osalpdf').forEach(b=>b.disabled=true);
+  desIt();
+}
+function orcPdf(o){
+  const t=orcTot(o), c=o.cli||{}, defs=document.querySelector('header>svg'), logo=document.querySelector('header .omama-r');
+  const end=[c.endereco&&(c.endereco+(c.numero?', '+c.numero:'')+(c.complemento?' - '+c.complemento:'')),c.bairro,[c.cidade,c.uf].filter(Boolean).join('/'),c.cep&&'CEP '+c.cep].filter(Boolean).join(' · ');
+  const css=`@page{size:A4;margin:14mm}body{font-family:Helvetica,Arial,sans-serif;color:#2b1f33;font-size:12px;margin:0}
+    .top{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #6d4bd1;padding-bottom:10px}.top svg{height:26px;width:auto;color:#6d4bd1}
+    h1{font-size:22px;margin:0;color:#6d4bd1;letter-spacing:.04em}.mut{color:#777}.box{border:1px solid #ddd;border-radius:8px;padding:10px 12px;margin-top:12px}
+    table{width:100%;border-collapse:collapse;margin-top:12px}th{background:#f3effa;text-align:left;padding:7px 8px;font-size:11px;text-transform:uppercase;letter-spacing:.04em}td{padding:7px 8px;border-bottom:1px solid #eee}.n{text-align:right;white-space:nowrap}
+    .tot{margin-left:auto;width:280px;margin-top:10px}.tot div{display:flex;justify-content:space-between;padding:3px 0}.tot .g{font-size:17px;font-weight:800;border-top:2px solid #6d4bd1;padding-top:6px;margin-top:4px}
+    .ft{margin-top:26px;font-size:10px;color:#888;text-align:center}`;
+  const w=window.open('','_blank'); if(!w) return toast('O navegador bloqueou a janela do PDF',1);
+  w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Orçamento ${o.numero} - ${esc(o.cliente||'')}</title><style>${css}</style></head><body>${defs?defs.outerHTML:''}
+    <div class="top"><div>${logo?logo.outerHTML:'<b>OMAMA</b>'}<div class="mut" style="margin-top:4px">OMAMA Design · Manaus/AM</div></div><div style="text-align:right"><h1>ORÇAMENTO Nº ${o.numero}</h1><div class="mut">${brData(o.data)}${o.validade?' · válido até '+brData(o.validade):''}</div></div></div>
+    <div class="box"><b style="font-size:14px">${esc(c.razao||o.cliente||'')}</b>${c.razao&&c.razao!==o.cliente?' <span class="mut">('+esc(o.cliente)+')</span>':''}
+      <div class="mut">${[c.doc&&'CPF/CNPJ '+c.doc,c.email,c.telefone].filter(Boolean).map(esc).join(' · ')}</div>${end?`<div class="mut">${esc(end)}</div>`:''}${o.vendedor?`<div class="mut">Especificador / vendedor: ${esc(o.vendedor)}</div>`:''}</div>
+    <table><tr><th>Peça</th><th class="n">Qtd</th><th class="n">Preço un.</th><th class="n">Desc.</th><th class="n">Total</th></tr>
+      ${o.itens.map(x=>`<tr><td><b>${esc(x.descricao)}</b>${x.codigo?`<div class="mut" style="font-size:10px">${esc(x.codigo)}</div>`:''}</td><td class="n">${+x.qtd}</td><td class="n">${brl2(x.preco)}</td><td class="n">${+x.desconto?(+x.desconto)+'%':'–'}</td><td class="n">${brl2((+x.qtd||0)*(+x.preco||0)*(1-(+x.desconto||0)/100))}</td></tr>`).join('')}</table>
+    <div class="tot"><div><span>Peças</span><b>${brl2(t.sub)}</b></div>${+o.desconto?`<div><span>Desconto</span><b>−${brl2(o.desconto)}</b></div>`:''}${+o.frete?`<div><span>Frete</span><b>${brl2(o.frete)}</b></div>`:''}<div class="g"><span>Total</span><span>${brl2(t.total)}</span></div></div>
+    <div class="box"><b>Condições</b><div>${o.forma_pagamento?'Pagamento: '+esc(o.forma_pagamento)+'. ':''}${o.prazo_dias?'Prazo de entrega: '+o.prazo_dias+' dias úteis após a confirmação do pagamento. ':''}${+o.frete?'':'Frete não incluso. '}Peças feitas à mão em madeira maciça: veios e tons podem variar.</div>${o.obs?`<div style="margin-top:6px;white-space:pre-line">${esc(o.obs)}</div>`:''}</div>
+    <div class="ft">OMAMA Design · Orçamento ${o.numero}${o.validade?' · válido até '+brData(o.validade):''}</div>
+    <script>setTimeout(()=>print(),400)<\/script></body></html>`); w.document.close();
+}
+async function tPrecos(){
+  const l=await api('/api/precos'); const mud={}; S.pq=S.pq||'';
+  const mads=[...new Set(l.map(i=>i.madeira).filter(Boolean))].sort();
+  app.innerHTML=`<div class="row" style="justify-content:space-between"><h2 style="margin:0">Tabela de preços</h2><button class="btn" id="psal" disabled>Salvar mudanças</button></div>
+    <p class="mut" style="margin:6px 2px">Preço de venda de cada peça. É o preço que entra sozinho no orçamento e no pedido. ${l.filter(i=>!i.preco).length} peça(s) sem preço.</p>
+    <div class="row" style="gap:6px"><input id="pbus" placeholder="Buscar peça ou código" value="${esc(S.pq)}" style="flex:1;min-width:160px"><select id="pmad"><option value="">Todas as madeiras</option>${mads.map(m=>`<option>${esc(m)}</option>`).join('')}</select>
+      <label class="row" style="gap:4px;font-size:13px"><input type="checkbox" id="psem"> só sem preço</label></div>
+    <div class="card" style="margin-top:8px"><div class="row" style="gap:6px;font-size:13px">Ajustar as peças da lista abaixo em <input id="ppc" type="number" step="0.5" style="width:70px"> % <button class="btn sec sm" id="paj">Aplicar</button><span class="mut">(confere e clica em Salvar)</span></div></div>
+    <div class="card" style="margin-top:8px;overflow-x:auto"><table><tr><th>Peça</th><th>Código</th><th class="n">Preço (R$)</th></tr><tbody id="ptb"></tbody></table></div>`;
+  const lista=()=>{ const q=$('#pbus').value.trim().toLowerCase(), md=$('#pmad').value, sem=$('#psem').checked;
+    return l.filter(i=>(!q||(i.nome+' '+i.codigo).toLowerCase().includes(q))&&(!md||i.madeira===md)&&(!sem||!i.preco)); };
+  const des=()=>{ const v=lista(); $('#ptb').innerHTML=v.slice(0,400).map(i=>`<tr><td>${esc(i.nome)}${mud[i.id]!=null?' <span class="tag" style="background:var(--mid);color:#fff">mudou</span>':''}</td><td class="mut" style="font-size:12px">${esc(i.codigo)}</td>
+      <td class="n"><input type="number" step="0.01" min="0" data-pr="${i.id}" value="${mud[i.id]??i.preco??''}" style="width:120px;text-align:right${i.preco?'':';border-color:var(--bad)'}"></td></tr>`).join('')+(v.length>400?`<tr><td colspan=3 class="mut">Mostrando 400 de ${v.length}. Use a busca.</td></tr>`:'')||'<tr><td colspan=3 class="vazio">Nada.</td></tr>';
+    $('#ptb').querySelectorAll('[data-pr]').forEach(e=>e.onchange=()=>{ const i=l.find(x=>x.id===+e.dataset.pr); if(e.value===''||+e.value===i.preco) delete mud[i.id]; else mud[i.id]=+e.value; $('#psal').disabled=!Object.keys(mud).length; $('#psal').textContent='Salvar mudanças'+(Object.keys(mud).length?' ('+Object.keys(mud).length+')':''); }); };
+  let tt; $('#pbus').oninput=()=>{ S.pq=$('#pbus').value; clearTimeout(tt); tt=setTimeout(des,250); }; $('#pmad').onchange=des; $('#psem').onchange=des;
+  $('#paj').onclick=()=>{ const pc=+$('#ppc').value; if(!pc) return toast('Coloque a %',1); const v=lista().filter(i=>(mud[i.id]??i.preco)>0); if(!confirm(`Ajustar ${v.length} peça(s) em ${pc>0?'+':''}${pc}%?`)) return;
+    v.forEach(i=>mud[i.id]=Math.round((mud[i.id]??i.preco)*(1+pc/100)*100)/100); des(); $('#psal').disabled=false; $('#psal').textContent='Salvar mudanças ('+Object.keys(mud).length+')'; };
+  $('#psal').onclick=tenta(async()=>{ const r=await api('/api/precos',{itens:Object.entries(mud).map(([id,preco])=>({id:+id,preco}))}); toast('✓ '+r.mudados+' preço(s) salvos'); tPrecos(); });
+  des();
 }
 function comAcomp(d,P){
   const menos14=new Date(new Date(d.hoje+'T12:00')-14*864e5).toISOString().slice(0,10);
