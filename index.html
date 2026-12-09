@@ -233,11 +233,11 @@ function boasVindas(){
   setTimeout(()=>b.onclick(),6000);
 }
 // ===== menu lateral em grupos que abrem e fecham (igual Sensio)
-const MENU=[['Comercial',[['com','◆','Fila de pedidos'],['ped','✉','Pedidos'],['cli','☺','Clientes'],['exp','⇪','Expedição'],['com_acomp','☎','Acompanhamento cliente'],['orc','✍','Orçamentos'],['precos','%','Tabela de preços'],['proj','↗','Projeção de vendas']]],['Produção',[['hoje','☀','Hoje'],['painel','◉','Painel'],['mapa','⇢','Mapa da fábrica'],['custo','$','Custo e output'],['fila','⚒','Setores'],['ops','▦','OPs'],['qual','★','Qualidade']]],['Estoque',[['estoque','▤','Estoque'],['ent','⇩','Entrada de madeira'],['mp','▣','Madeira (MP)'],['inv','☑','Inventário'],['ins','◍','Insumos'],['defeitos','⚠','Defeitos'],['itens','◫','Itens']]],['Pessoas',[['func','☺','Funcionários'],['ponto','⏱','Relógio de ponto'],['pontoadm','◷','Ponto e banco de horas'],['assid','✓','Assiduidade']]],['Relatórios',[['rel','▮▮','Produção'],['apont','?','Apontamentos estranhos'],['efic','↗','Eficiência'],['sem','▤','Semana']]]];
+const MENU=[['Comercial',[['com','◆','Fila de pedidos'],['ped','✉','Pedidos'],['cli','☺','Clientes'],['exp','⇪','Expedição'],['sep','⧉','Peças separadas'],['com_acomp','☎','Acompanhamento cliente'],['orc','✍','Orçamentos'],['precos','%','Tabela de preços'],['proj','↗','Projeção de vendas']]],['Produção',[['hoje','☀','Hoje'],['painel','◉','Painel'],['mapa','⇢','Mapa da fábrica'],['custo','$','Custo e output'],['fila','⚒','Setores'],['ops','▦','OPs'],['qual','★','Qualidade']]],['Estoque',[['estoque','▤','Estoque'],['ent','⇩','Entrada de madeira'],['mp','▣','Madeira (MP)'],['inv','☑','Inventário'],['ins','◍','Insumos'],['defeitos','⚠','Defeitos'],['itens','◫','Itens']]],['Pessoas',[['func','☺','Funcionários'],['ponto','⏱','Relógio de ponto'],['pontoadm','◷','Ponto e banco de horas'],['assid','✓','Assiduidade']]],['Relatórios',[['rel','▮▮','Produção'],['apont','?','Apontamentos estranhos'],['efic','↗','Eficiência'],['sem','▤','Semana']]]];
 const MENU_FIN=[['Financeiro',[['resumo','◉','Resumo'],['cob','☎','Cobrança'],['lanc','☰','Lançamentos'],['fluxo','↗','Fluxo de caixa'],['dre','▤','DRE'],['conc','⇆','Conciliação'],['cad','◫','Contas e categorias']]]];
 const MENU_PERM=[['Comercial',[['com','◆','Fila de pedidos (mudar ordem e prazo), acompanhamento e estoque pra venda'],['ped','✉','Pedidos e clientes'],['exp','⇪','Expedição']]],...MENU.slice(1).map(([g,its])=>[g,its.filter(x=>!['mapa','apont','custo','mp','hoje'].includes(x[0])).map(x=>x[0]==='ponto'?['ponto','⏱','Relógio de ponto (tablet de bater ponto)']:x[0]==='pontoadm'?['pontoadm','◷','Ponto e banco de horas (ver batidas, fotos, espelho, liberar saída, configurar)']:x)]),['Financeiro',[['fin','$','Financeiro (tudo)']]]];
 let fechados=[]; try{ fechados=JSON.parse(ls.get('menuFechado')||'[]'); }catch(e){}
-const pode=t=>!!EU&&(['ponto','pontoadm'].includes(t)?!!(EU.admin||(EU.permissoes||[]).includes(t)):((/^com_/.test(t)&&(t='com'),t==='mapa'&&(t='painel'),t==='apont'&&(t='_admin'),t==='custo'&&(t='rel'),t==='cli'&&(t='ped'),(t==='orc'||t==='precos'||t==='proj')&&(t='ped'),t==='ins'&&(t='estoque'),t==='mp'&&(t='estoque'),t==='hoje'&&(t='painel'),EU.admin||(['usu','perm'].includes(t)?false:(EU.permissoes||[]).includes(t)))));
+const pode=t=>!!EU&&(['ponto','pontoadm'].includes(t)?!!(EU.admin||(EU.permissoes||[]).includes(t)):((/^com_/.test(t)&&(t='com'),t==='mapa'&&(t='painel'),t==='apont'&&(t='_admin'),t==='custo'&&(t='rel'),t==='cli'&&(t='ped'),(t==='orc'||t==='precos'||t==='proj')&&(t='ped'),t==='sep'&&(t=['com','ped','exp'].find(x=>EU.admin||(EU.permissoes||[]).includes(x))||'com'),t==='ins'&&(t='estoque'),t==='mp'&&(t='estoque'),t==='hoje'&&(t='painel'),EU.admin||(['usu','perm'].includes(t)?false:(EU.permissoes||[]).includes(t)))));
 function menu(){
   if(S.tab==='fin') S.tab='painel'; // financeiro fica no Sensio (30/11/2026)
   const fin=false; document.body.classList.toggle('fin',fin); if(fin&&!S.fsub) S.fsub=ls.get('fsub')||'resumo';
@@ -260,7 +260,7 @@ function menu(){
 }
 $('#hamb').onclick=()=>document.body.classList.toggle('menu');
 $('#sideBg').onclick=()=>document.body.classList.remove('menu');
-function render(){ if(!B) return; modal(''); if(!pode(S.tab)){ app.innerHTML='<div class="card vazio">Você ainda não tem acesso a nenhuma tela. Peça ao administrador para liberar em Permissões.</div>'; return; } ({perm:tPerm, painel:()=>tPainel(document.body.classList.contains('tv')), pcp:tPcp, ent:tEntrada, sem:tSemana, usu:tUsuarios, fila:tFila, ops:tOps, ped:tComercial, exp:tExped, itens:tItens, estoque:tEstoque, inv:tInvent, defeitos:tDefeitos, func:tFuncionarios, assid:tAssid, rel:tRel, efic:tEfic, qual:tQual, fin:tFin, cli:tClientes, ins:tInsumos, mapa:tMapa, apont:tApont, custo:tCusto, mp:tMP, hoje:tHoje, ponto:tPonto, pontoadm:tPontoAdm, com:tFilaPed, com_acomp:tComercial, orc:tOrc, precos:tPrecos, proj:tProjecao, com_est:tComercial})[S.tab](); }
+function render(){ if(!B) return; modal(''); if(!pode(S.tab)){ app.innerHTML='<div class="card vazio">Você ainda não tem acesso a nenhuma tela. Peça ao administrador para liberar em Permissões.</div>'; return; } ({perm:tPerm, painel:()=>tPainel(document.body.classList.contains('tv')), pcp:tPcp, ent:tEntrada, sem:tSemana, usu:tUsuarios, fila:tFila, ops:tOps, ped:tComercial, exp:tExped, itens:tItens, estoque:tEstoque, inv:tInvent, defeitos:tDefeitos, func:tFuncionarios, assid:tAssid, rel:tRel, efic:tEfic, qual:tQual, fin:tFin, cli:tClientes, ins:tInsumos, mapa:tMapa, apont:tApont, custo:tCusto, mp:tMP, hoje:tHoje, ponto:tPonto, pontoadm:tPontoAdm, com:tFilaPed, com_acomp:tComercial, orc:tOrc, precos:tPrecos, proj:tProjecao, com_est:tComercial, sep:tSep})[S.tab](); }
 setInterval(()=>{ $('#relogio').textContent=new Date().toLocaleString('pt-BR',{weekday:'short',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}); document.querySelectorAll('[data-tempo]').forEach(el=>{ const o=JSON.parse(el.dataset.tempo); el.textContent=dur(decorrido(o)); }); }, 15000);
 
 // ===== ações de operação (usadas na fila e na OP)
@@ -780,10 +780,62 @@ function previsoes(L, d){ const F=new Set(d.feriados), cap=Math.max(60,d.ritmo.m
     const ini=p.sem_madeira&&p.madeira_prevista&&p.madeira_prevista>d.hoje?p.madeira_prevista:d.hoje;
     const e=new Date(ini+'T00:00:00Z'); e.setUTCDate(e.getUTCDate()+(p.espera_dias||0)); const pelaEspera=maisUteis(proxUtil(e.toISOString().slice(0,10),F),Math.ceil((p.trabalho_min||0)/cap),F);
     out[p.numero]=(p.trabalho_min||p.espera_dias)?(pelaFila>pelaEspera?pelaFila:pelaEspera):d.hoje; }); return out; }
+// ===== peças separadas (09/12/2026): peça guardada pra alguma coisa, ou esperando o comercial decidir ("A definir")
+const SEP_PRA=['A definir','Pedido','Venda','Showroom','Brinde','Retrabalho','Outro'];
+async function tSep(){
+  app.innerHTML='<div class="card vazio">Carregando…</div>';
+  const L=await api('/api/separadas'); S.sepf=S.sepf||'abertas';
+  const ab=L.filter(x=>!x.resolvido_em), def=ab.filter(x=>x.pra==='A definir'); S.sepN=def.length;
+  const vis=S.sepf==='definir'?def:S.sepf==='saiu'?L.filter(x=>x.resolvido_em):ab;
+  const podeG=EU.admin||['com','ped','exp','ops','estoque'].some(x=>(EU.permissoes||[]).includes(x));
+  const dias=s=>{ const n=Math.floor((Date.now()-Date.parse(s.replace(' ','T')+'Z'))/864e5); return n<=0?'hoje':n===1?'há 1 dia':'há '+n+' dias'; };
+  const nomeP=x=>x.item_nome||x.descricao||'Peça';
+  app.innerHTML=`<div class="row" style="justify-content:space-between"><h2 style="margin:0">Peças separadas</h2>${podeG?'<button class="btn" id="snova">+ Separar peça</button>':''}</div>
+    <p class="mut" style="margin:6px 2px 10px">Peças guardadas pra alguma coisa (um pedido, uma venda, brinde…) ou esperando o comercial decidir. Não mexe no estoque: é só pra todo mundo saber o que está separado e por quê.</p>
+    <div class="row" style="gap:6px;margin-bottom:10px">${[['abertas','Na lista ('+ab.length+')'],['definir','A definir ('+def.length+')'],['saiu','Saíram da lista']].map(([k,n])=>`<button class="st ${S.sepf===k?'on blue':''}" data-sf="${k}">${n}</button>`).join('')}</div>
+    ${vis.map(x=>{ const ad=x.pra==='A definir'&&!x.resolvido_em; return `<div class="card" style="margin-bottom:8px;border-left:5px solid ${x.resolvido_em?'var(--line)':ad?'var(--mid)':'var(--ok)'}">
+      <div class="row" style="justify-content:space-between;gap:8px;align-items:flex-start"><div style="min-width:0">
+        <b style="font-size:16px">${x.qtd!=1?fmt(x.qtd)+' × ':''}${esc(nomeP(x))}</b> <span class="tag" style="background:${ad?'var(--mid)':x.resolvido_em?'#999':'var(--ok)'};color:#fff">${esc(x.pra)}</span>
+        <div class="mut" style="font-size:13px">${x.item_codigo?esc(x.item_codigo)+' · ':''}${x.op_codigo?`<span class="link" data-op="${x.op_codigo}">${nomeOp(x.op_codigo)}</span> · `:''}separada ${dias(x.criado_em)}${x.criado_nome?' por '+esc(x.criado_nome):''}${x.resolvido_em?' · saiu da lista '+brHora(x.resolvido_em)+(x.resolvido_nome?' ('+esc(x.resolvido_nome)+')':''):''}</div>
+        ${x.detalhe?`<div style="margin-top:4px"><b>Pra:</b> ${esc(x.detalhe)}</div>`:''}${x.onde?`<div><b>Onde está:</b> ${esc(x.onde)}</div>`:''}${x.obs?`<div style="margin-top:2px">${esc(x.obs)}</div>`:''}
+        ${ad?'<div class="midc" style="margin-top:4px;font-weight:700">Comercial: falta decidir o que fazer com essa peça.</div>':''}</div>
+        ${podeG?`<div class="row" style="gap:6px;flex-wrap:nowrap">${x.resolvido_em?`<button class="btn sec sm" data-sv="${x.id}">Voltar pra lista</button>`:`<button class="btn sm" data-se="${x.id}">${ad?'Decidir':'Mudar'}</button><button class="btn sec sm" data-st="${x.id}">Tirar da lista</button>`}</div>`:''}</div>
+      ${(x.historico||[]).length>1?`<details style="margin-top:6px"><summary class="mut" style="cursor:pointer;font-size:12px">Histórico</summary>${x.historico.map(h=>`<div class="mut" style="font-size:12px">${brHora(h.d)}${h.u?' · '+esc(h.u):''} · ${esc(h.t)}</div>`).join('')}</details>`:''}</div>`; }).join('')||`<div class="card vazio">${S.sepf==='definir'?'Nenhuma peça esperando decisão.':S.sepf==='saiu'?'Nenhuma peça saiu da lista nos últimos 30 dias.':'Nenhuma peça separada.'}</div>`}`;
+  app.querySelectorAll('[data-sf]').forEach(b=>b.onclick=()=>{ S.sepf=b.dataset.sf; tSep(); });
+  app.querySelectorAll('[data-op]').forEach(b=>b.onclick=()=>abrirOp(+b.dataset.op));
+  if($('#snova')) $('#snova').onclick=()=>sepForm(null);
+  app.querySelectorAll('[data-se]').forEach(b=>b.onclick=()=>sepForm(L.find(x=>x.id===+b.dataset.se)));
+  app.querySelectorAll('[data-st]').forEach(b=>b.onclick=()=>{ const x=L.find(y=>y.id===+b.dataset.st);
+    modal(`<h2 style="margin-top:0">Tirar da lista</h2><p>${esc(nomeP(x))} · <b>${esc(x.pra)}</b></p><label>O que foi feito com a peça? <span class="mut">(opcional)</span><input id="stobs" style="width:100%" placeholder="ex.: foi pro pedido 650, enviada pro showroom…"></label><br><br><div class="row"><button class="btn" id="stok">Tirar da lista</button><button class="btn sec" id="stno">Cancelar</button></div>`);
+    $('#stno').onclick=()=>modal(''); $('#stok').onclick=tenta(async()=>{ await api(`/api/separadas/${x.id}/tirar`,{obs:$('#stobs').value}); modal(''); toast('Saiu da lista'); tSep(); }); });
+  app.querySelectorAll('[data-sv]').forEach(b=>b.onclick=tenta(async()=>{ await api(`/api/separadas/${b.dataset.sv}/voltar`,{}); toast('Voltou pra lista'); tSep(); }));
+}
+function sepForm(x){
+  const F=x?{...x}:{qtd:1,pra:'A definir'}; let itemSel=x?{id:x.item_id,nome:x.item_nome||x.descricao,codigo:x.item_codigo}:null;
+  modal(`<h2 style="margin-top:0">${x?(x.pra==='A definir'?'Decidir':'Mudar'):'Separar peça'}</h2>
+    ${x?`<p><b>${esc(itemSel.nome||'')}</b>${x.op_codigo?' · '+nomeOp(x.op_codigo):''}</p>`:`<label>OP <span class="mut">(se a peça tem OP: número ou "RT 40")</span><input id="sfop" style="width:100%" placeholder="ex.: 5132"></label>
+    <div class="mut" style="margin:6px 0">ou</div><label>Peça (nome ou código)<input id="sfbus" style="width:100%" placeholder="Buscar peça"></label><div id="sfres" class="grid" style="margin-top:6px;max-height:26vh;overflow:auto"></div><div id="sfsel" style="margin-top:4px"></div>`}
+    <div class="grid" style="grid-template-columns:110px 1fr;gap:8px;margin-top:8px"><label>Qtd<input id="sfqtd" type="number" min="1" step="1" value="${esc(F.qtd)}" style="width:100%"></label>
+    <label>Separada pra<select id="sfpra" style="width:100%">${SEP_PRA.map(p=>`<option ${F.pra===p?'selected':''}>${p}</option>`).join('')}</select></label></div>
+    <label>Detalhe <span class="mut">(qual pedido, cliente, pra quem…)</span><input id="sfdet" value="${esc(F.detalhe||'')}" style="width:100%" placeholder="ex.: pedido 642 · Casa de Alessa"></label>
+    <label>Onde está a peça<input id="sfonde" value="${esc(F.onde||'')}" style="width:100%" placeholder="ex.: prateleira do CQ"></label>
+    <label>Observação<textarea id="sfobs" rows="3" style="width:100%" placeholder="ex.: Araci reprovou na conferência: rachadura e cor">${esc(F.obs||'')}</textarea></label>
+    <br><div class="row"><button class="btn" id="sfok">Salvar</button><button class="btn sec" id="sfno">Cancelar</button></div>`);
+  $('#sfno').onclick=()=>modal('');
+  if(!x){ let t; const busca=async()=>{ const q=$('#sfbus').value.trim(); if(!q){ $('#sfres').innerHTML=''; return; }
+      const l=await api('/api/itens?tipo=Produto&q='+encodeURIComponent(q));
+      $('#sfres').innerHTML=l.slice(0,30).map(i=>`<div class="chip" data-si="${i.id}">${esc(i.nome)}<small>${esc(i.codigo)}</small></div>`).join('')||'<span class="mut">Nada</span>';
+      $('#sfres').querySelectorAll('[data-si]').forEach(c=>c.onclick=()=>{ itemSel=l.find(i=>i.id===+c.dataset.si); $('#sfres').innerHTML=''; $('#sfbus').value=''; $('#sfsel').innerHTML=`Peça: <b>${esc(itemSel.nome)}</b> <span class="mut">${esc(itemSel.codigo)}</span>`; }); };
+    $('#sfbus').oninput=()=>{ clearTimeout(t); t=setTimeout(busca,300); }; }
+  $('#sfok').onclick=tenta(async()=>{ const b={qtd:$('#sfqtd').value,pra:$('#sfpra').value,detalhe:$('#sfdet').value,onde:$('#sfonde').value,obs:$('#sfobs').value};
+    if(x) b.id=x.id; else { b.op=$('#sfop').value.trim(); if(itemSel) b.item_id=itemSel.id; if(!b.op&&!b.item_id) throw new Error('Coloque a OP ou escolha a peça'); }
+    await api('/api/separadas/salvar',b); modal(''); toast('Salvo'); tSep(); });
+}
 async function tFilaPed(){
   S.fsec=S.fsec||'fila';
-  const topo=()=>`<div class="row" style="gap:6px;margin-bottom:10px">${[['fila','Fila de pedidos'],['est','Estoque pra venda']].map(([k,n])=>`<button class="st ${S.fsec===k?'on blue':''}" data-fs="${k}">${n}</button>`).join('')}</div>`;
-  const ligaTopo=()=>app.querySelectorAll('[data-fs]').forEach(b=>b.onclick=()=>{ S.fsec=b.dataset.fs; tFilaPed(); });
+  const topo=()=>`${S.sepN?`<div class="card" id="sepAv" style="margin:0 0 10px;border-left:5px solid var(--mid);cursor:pointer;padding:10px 14px"><b>${S.sepN} peça${S.sepN>1?'s':''} separada${S.sepN>1?'s':''} esperando decisão do comercial</b> <span class="link">· ver</span></div>`:''}<div class="row" style="gap:6px;margin-bottom:10px">${[['fila','Fila de pedidos'],['est','Estoque pra venda']].map(([k,n])=>`<button class="st ${S.fsec===k?'on blue':''}" data-fs="${k}">${n}</button>`).join('')}</div>`;
+  const ligaTopo=()=>{ app.querySelectorAll('[data-fs]').forEach(b=>b.onclick=()=>{ S.fsec=b.dataset.fs; tFilaPed(); }); const sa=$('#sepAv'); if(sa) sa.onclick=()=>{ S.tab='sep'; menu(); render(); }; };
+  api('/api/separadas').then(L=>{ const n=L.filter(x=>!x.resolvido_em&&x.pra==='A definir').length; if(n!==S.sepN){ S.sepN=n; if(S.tab==='com') tFilaPed(); } }).catch(()=>{});
   if(S.fsec==='est'){ app.innerHTML=topo()+'<div id="cc" class="card vazio">Carregando…</div>'; ligaTopo(); return comEstoque(); }
   app.innerHTML=topo()+'<div class="card vazio">Carregando…</div>'; ligaTopo();
   const d=await api('/api/comercial'), F=new Set(d.feriados), podeMexer=pode('com');
