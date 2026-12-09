@@ -2383,7 +2383,11 @@ async function tDefeitos(){
     ${caixa('No Defeito agora',fmt(tot(l)),`${l.length} registro${l.length===1?'':'s'}`,tot(l)?'#d33a3a':null)}
     ${caixa('Em conserto (RT)',fmt(tot(emRt)),'voltam pro P.A. ao terminar',emRt.length?'#d49a1f':null)}
     ${caixa('Registrados no período',fmt(tot(r.porMotivo)),'peças')}
-    ${caixa('Motivo que mais aparece',top?esc(top.motivo):'–',top?fmt(top.qtd)+' peças no período':'nada no período')}</div>`;
+    ${caixa('Motivo que mais aparece',top?esc(top.motivo):'–',top?fmt(top.qtd)+' peças no período':'nada no período')}
+    <div id="dcc" style="cursor:pointer">${caixa('Componentes perdidos',fmt(tot(h.filter(d=>d.componente))),h.some(d=>d.componente)?'no período · toque pra ver':'nada no período',h.some(d=>d.componente)?'#d49a1f':null)}</div></div>`;
+  $('#dcc').onclick=()=>{ const c=h.filter(d=>d.componente); if(!c.length) return toast('Nenhum componente perdido no período');
+    modal(`<div class="row" style="justify-content:space-between"><h2 style="margin:0">Componentes perdidos</h2><button class="btn sec sm" id="mx">Fechar</button></div><div class="card" style="margin-top:10px">${c.map(d=>`<div style="padding:7px 0;border-bottom:1px solid var(--line)"><b>${fmt(d.qtd)} × ${esc(d.componente)}</b> <span class="mut">de</span> ${esc(d.item)}<div class="mut" style="font-size:12px">${esc(d.motivo)}${d.obs?' · '+esc(d.obs):''} · ${brHora(d.data)}${[d.op_codigo?'OP '+d.op_codigo:'',d.setor,d.funcionario].filter(Boolean).map(x=>' · '+esc(x)).join('')}</div></div>`).join('')}</div>`);
+    $('#mx').onclick=()=>modal(''); };
   $('#dl').className='';
   $('#dl').innerHTML=l.length?`<div class="card" style="padding:4px 14px;margin:0">${l.map(d=>`<div style="display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);flex-wrap:wrap">
       <div style="flex:1;min-width:220px"><b>${fmt(d.qtd)} × ${esc(d.item)}</b><div class="mut" style="font-size:12px">${esc(d.motivo)}${d.obs?' · '+esc(d.obs):''} · ${brHora(d.data)}${[d.op_codigo?'OP '+d.op_codigo:'',d.origem==='pa'?'veio do P.A.':'',d.setor,d.funcionario].filter(Boolean).map(x=>' · '+esc(x)).join('')}</div></div>
