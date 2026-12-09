@@ -2339,24 +2339,34 @@ const abrirExp=tenta(async numero=>{
       toast(r.completo?'Pedido completo enviado':'Envio registrado'); re(); }); };
 });
 // ===== etiqueta de envio (09/12/2026): folha A4 de 27 (3×9), uma por volume, com QR que abre o resumo do envio e a DANFE
-const etiquetasPedido=tenta(async p=>{
-  const v=prompt(`Pedido ${p.numero}: quantas caixas (volumes)?`,String(p.etq_volumes||1)); if(v==null) return; const vol=Math.max(1,parseInt(v)||1);
-  const ini=prompt(`São ${vol} etiqueta(s). Começar em qual posição da folha? (1 a 27, conta da esquerda pra direita, de cima pra baixo)`,'1'); if(ini==null) return;
+const etiquetasPedido=p=>{
+  modal(`<h2 style="margin-top:0">Etiquetas · Pedido ${esc(p.numero)}</h2>
+    <div class="row"><div><div class="mut">Quantas caixas (volumes)</div><input id="eqv" type="number" min="1" max="200" value="${p.etq_volumes||1}" style="width:120px;font-size:18px"></div>
+      <div><div class="mut">Começar na posição da folha</div><input id="eqi" type="number" min="1" max="27" value="1" style="width:120px;font-size:18px"></div></div>
+    <p class="mut" style="font-size:12px">Folha A4 de 27 (3 por linha). A posição conta da esquerda pra direita, de cima pra baixo; use pra aproveitar folha já usada.</p>
+    <div class="row"><button class="btn" id="eqok">Imprimir etiquetas</button><button class="btn sec" id="mx">Cancelar</button></div>`);
+  $('#mx').onclick=()=>modal('');
+  $('#eqok').onclick=tenta(async()=>{ const vol=Math.max(1,parseInt($('#eqv').value)||1), ini=$('#eqi').value; $('#eqok').disabled=true;
   const r=await api(`/api/pedidos/${encodeURIComponent(p.numero)}/etiqueta`,{volumes:vol}); const st=Math.min(27,Math.max(1,parseInt(ini)||1))-1;
   const xs=[38.8,105,171.1], ys=[24.7,55.7,86.8,117.8,148.8,179.6,210.6,241.7,272.7];
   let pags=[], cur=[];
   for(let k=1;k<=r.volumes;k++){ const pos=st+k-1, j=pos%27; if(pos>0&&j===0&&cur.length){ pags.push(cur); cur=[]; }
     cur.push(`<div class="et" style="left:${xs[j%3]-30.5}mm;top:${ys[Math.floor(j/3)]-13}mm"><div class="qr" data-q="${esc(r.url+'?v='+k)}"></div><div class="tx"><div class="om">OMAMA</div><div class="l">PEDIDO</div><div class="n">${esc(r.pedido)}</div>${r.nf?`<div class="nf">NF ${esc(r.nf)}</div>`:''}<div class="vo">VOL ${k}/${r.volumes}</div></div></div>`); }
   pags.push(cur);
-  const css=`@page{size:A4;margin:0}body{margin:0;font-family:Helvetica,Arial,sans-serif;color:#2b1f33}.pg{position:relative;width:210mm;height:297mm;overflow:hidden;page-break-after:always}.pg:last-child{page-break-after:auto}
+  const css=`@page{size:A4;margin:0}html,body{margin:0;font-family:Helvetica,Arial,sans-serif;color:#2b1f33}.pg{position:relative;width:210mm;height:297mm;overflow:hidden;page-break-after:always}.pg:last-child{page-break-after:auto}
     .et{position:absolute;width:61mm;height:26mm;display:flex;align-items:center;gap:2.5mm;box-sizing:border-box;padding:0 1mm}.qr{width:24mm;height:24mm;flex:none}.qr svg{width:24mm;height:24mm;display:block}
     .tx{line-height:1.05;min-width:0}.om{font-weight:900;letter-spacing:.22em;font-size:7pt;color:#6d4bd1}.l{font-size:5.5pt;letter-spacing:.12em;color:#777;margin-top:1mm}.n{font-size:15pt;font-weight:900}.nf{font-size:9pt;font-weight:700;margin-top:.5mm}.vo{font-size:11pt;font-weight:900;margin-top:.8mm}`;
-  const w=window.open('','_blank'); if(!w) throw new Error('O navegador bloqueou a janela de impressão');
-  w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Etiquetas pedido ${esc(r.pedido)}</title><style>${css}</style></head><body>${pags.map(x=>`<div class="pg">${x.join('')}</div>`).join('')}
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"><\/script>
-    <script>window.onload=()=>{ try{ document.querySelectorAll('[data-q]').forEach(d=>{ const q=qrcode(0,'M'); q.addData(d.dataset.q); q.make(); d.innerHTML=q.createSvgTag({cellSize:4,margin:0,scalable:true}); }); }catch(err){ document.body.insertAdjacentHTML('afterbegin','<p style="color:red;padding:10px">Não carregou o gerador de QR (internet?). Feche e tente de novo.</p>'); return; } setTimeout(()=>print(),400); };<\/script></body></html>`); w.document.close();
-  toast(`${r.volumes} etiqueta(s) · QR abre ${r.url.replace(/^https?:\/\//,'')}`);
-});
+  const doc=`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Etiquetas pedido ${esc(r.pedido)}</title><style>${css}</style></head><body>${pags.map(x=>`<div class="pg">${x.join('')}</div>`).join('')}</body></html>`;
+  // imprime por um quadro escondido (funciona no app instalado e no celular, onde abrir janela nova não é suportado)
+  const old=document.getElementById('etqFrame'); if(old) old.remove();
+  const fr=document.createElement('iframe'); fr.id='etqFrame'; fr.style.cssText='position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
+  document.body.appendChild(fr); const d=fr.contentDocument; d.open(); d.write(doc); d.close();
+  const s=d.createElement('script'); s.src='https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js';
+  await new Promise((ok,er)=>{ s.onload=ok; s.onerror=()=>er(new Error('Não carregou o gerador de QR (sem internet?)')); d.head.appendChild(s); });
+  const Q=fr.contentWindow.qrcode; d.querySelectorAll('[data-q]').forEach(x=>{ const q=Q(0,'M'); q.addData(x.dataset.q); q.make(); x.innerHTML=q.createSvgTag({cellSize:4,margin:0,scalable:true}); });
+  modal(''); await new Promise(z=>setTimeout(z,300)); fr.contentWindow.focus(); fr.contentWindow.print();
+  toast(`${r.volumes} etiqueta(s) · QR abre ${r.url.replace(/^https?:\/\//,'')}`); });
+};
 // check por pedido (folha da prateleira, mesmo layout do PDF)
 const imprimirCheck=tenta(async numeros=>{
   const PAL=['#0F766E','#E4572E','#4F46E5','#BE185D','#D97706','#15803D','#0284C7','#7C3AED'];
