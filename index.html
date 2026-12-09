@@ -9,6 +9,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icone.svg" type="image/svg+xml">
 <style>
+.card:has([data-op^="90000"]),.op[data-op^="90000"],tr[data-op^="90000"]{background:repeating-linear-gradient(45deg,#f4f4f4 0 12px,#e6e6e6 12px 24px)!important;border-left-color:#8a8a8a!important}
 .dica{font-size:11px;color:var(--mut);line-height:1.35;margin-top:5px;font-weight:400}.grid.k4{grid-template-columns:repeat(4,minmax(0,1fr))}@media(max-width:700px){.grid.k4{grid-template-columns:repeat(2,minmax(0,1fr))}}
 :root{--bg:#f8f6ff;--card:#ffffff;--card2:#efeaff;--line:#e2daf7;--txt:#241d33;--mut:#766f8a;--amb:#7c55e0;--lil:#9f76ff;--ok:#2f9e5b;--bad:#d2453b;--mid:#d49a1f;--blue:#6fa8dc}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -313,7 +314,7 @@ const botoes = o => o.status==='finalizado' ? `<button class="btn sec sm" data-a
   : o.status==='produzindo' ? `<button class="btn mid sm" data-a="pausar">⏸ Pausar</button> <button class="btn ok sm" data-a="finalizar">✓ Finalizar</button>`
   : `<button class="btn sm" data-a="iniciar">▶ Iniciar</button> <button class="btn sec sm" data-a="finalizar">✓ Finalizar</button>`;
 const tag = s => `<span class="tag t-${s}">${s}</span>`;
-const nomeOp = c => +c>=100000 ? 'RT '+(c-100000) : 'OP '+c;
+const nomeOp = c => +c>=9000000 ? 'TESTE '+(c-9000000) : +c>=100000 ? 'RT '+(c-100000) : 'OP '+c;
 const pedTag = o => o.pedido_numero ? `${o.posicao?'<span class="tag" style="background:var(--amb);color:#fff">fila '+o.posicao+'º</span> ':''}<span class="ped" data-ped="${esc(o.pedido_numero)}">Pedido ${esc(o.pedido_numero)} · ${esc(o.pedido_cliente||'')}</span>` : `<span class="ped est">Estoque</span>`;
 const ligaPed = root => root.querySelectorAll('[data-ped]').forEach(c=>c.onclick=e=>{e.stopPropagation(); abrirPedido(c.dataset.ped);});
 const diasAte = s => s ? Math.round((new Date(s.slice(0,10)+'T12:00')-new Date(hojeISO()+'T12:00'))/864e5) : null;
