@@ -459,7 +459,7 @@ const PERM = [
   [/^\/api\/hoje/, null, ['painel', 'fila', 'ops', 'com', 'ped', 'exp']],
   [/^\/api\/ponto\/fora/, null, ['ponto', 'fila', 'assid', 'ops']], [/^\/api\/ponto\/(bater|quadro|rostos|voz$)/, null, ['ponto']], [/^\/api\/ponto/, null, ['pontoadm']], // ponto só pra quem foi liberado (01/12)
   [/^\/api\/presenca/, null, ['assid', 'sem']], [/^\/api\/relatorio/, null, ['rel', 'sem']], [/^\/api\/eficiencia/, null, ['efic', 'rel', 'painel']], [/^\/api\/metas/, 'POST', ['efic']], [/^\/api\/semana/, null, ['sem']], [/^\/api\/painel/, null, ['painel', 'sem']], [/^\/api\/mapa/, null, ['painel', 'ops', 'fila', 'sem']],
-  [/^\/api\/operacoes\/\d+\/(tempo|revisado)$/, 'POST', ['ops']], [/^\/api\/apontamentos-estranhos/, null, ['admin']], [/^\/api\/drive\/url/, null, ['admin']], [/^\/api\/orcamentos/, null, ['ped', 'com']], [/^\/api\/precos/, 'POST', ['ped']], [/^\/api\/precos/, null, ['ped', 'com']], [/^\/api\/custos\/param/, 'POST', ['admin']], [/^\/api\/custos/, null, ['rel', 'sem', 'painel']], [/^\/api\/operacoes\//, 'POST', ['fila', 'ops']], [/^\/api\/ops/, 'POST', ['ops', 'ped', 'pcp']],
+  [/^\/api\/operacoes\/\d+\/(tempo|revisado)$/, 'POST', ['ops']], [/^\/api\/apontamentos-estranhos/, null, ['admin']], [/^\/api\/drive\/url/, null, ['admin']], [/^\/api\/orcamentos/, null, ['ped', 'com']], [/^\/api\/projecao/, null, ['ped', 'com', 'fin']], [/^\/api\/precos/, 'POST', ['ped']], [/^\/api\/precos/, null, ['ped', 'com']], [/^\/api\/custos\/param/, 'POST', ['admin']], [/^\/api\/custos/, null, ['rel', 'sem', 'painel']], [/^\/api\/operacoes\//, 'POST', ['fila', 'ops']], [/^\/api\/ops/, 'POST', ['ops', 'ped', 'pcp']],
   [/^\/api\/pedidos\/[^/]+\/envio/, 'POST', ['exp']], [/^\/api\/pedido-itens\/\d+\/exp/, 'POST', ['exp']], [/^\/api\/pedido-itens\/\d+\/etapa/, 'POST', ['exp', 'com', 'ped']], [/^\/api\/pedidos/, 'POST', ['ped', 'com']], [/^\/api\/clientes/, 'POST', ['ped', 'fin']], [/^\/api\/itens\/\d+\/fiscal/, 'POST', ['itens']],
   [/^\/api\/pcp/, 'POST', ['pcp']], [/^\/api\/estoque\/mov/, 'POST', ['estoque']], [/^\/api\/estoque\/transferir/, 'POST', ['estoque', 'exp']], [/^\/api\/insumos/, 'POST', ['estoque']], [/^\/api\/entradas/, 'POST', ['ent']], [/^\/api\/inventarios/, 'POST', ['inv']],
   [/^\/api\/defeitos/, 'POST', ['defeitos', 'ops']], [/^\/api\/rt/, 'POST', ['ops', 'defeitos']], [/^\/api\/qualidade/, 'POST', ['qual']], [/^\/api\/itens/, 'POST', ['itens']], [/^\/api\/funcionarios/, 'POST', ['func']], [/^\/api\/fotos/, 'POST', ['ops', 'defeitos', 'qual', 'ped', 'exp']],
@@ -2469,6 +2469,34 @@ const app = {
         if (!['aberto', 'enviado', 'aprovado', 'recusado', 'convertido'].includes(body.status)) return json(req, { erro: 'Situação inválida' }, 400);
         await DB.prepare("update orcamento set status=?, pedido_numero=coalesce(?, pedido_numero), atualizado_em=datetime('now') where id=?").bind(body.status, body.pedido_numero ? String(body.pedido_numero) : null, Number(m[1])).run();
         return json(req, { ok: true });
+      }
+
+      // ---------- projeção de vendas (09/12/2026): vendas do Sensio (hist_venda, só "Venda") + pedidos lançados no Cerne que não estão no Sensio; recebimentos e a receber do Financeiro
+      if (p === '/api/projecao' && req.method === 'GET') {
+        const hoje = new Date(Date.now() - 4 * 3600e3).toISOString().slice(0, 10);
+        const mes = /^\d{4}-\d{2}$/.test(q('mes') || '') ? q('mes') : hoje.slice(0, 7);
+        const [y, mo] = mes.split('-').map(Number), iniMes = mes + '-01', fimMes = new Date(Date.UTC(y, mo, 0)).toISOString().slice(0, 10);
+        const ini12 = new Date(Date.UTC(y, mo - 12, 1)).toISOString().slice(0, 7), fim3 = new Date(Date.UTC(y, mo + 3, 0)).toISOString().slice(0, 10);
+        const vendas = await all(DB, `select substr(data,1,7) mes, data, cliente, total, origem, numero from (
+            select v.data_venda data, v.cliente, coalesce(v.total,0) total, 'sensio' origem, cast(v.codigo as text) numero from hist_venda v
+              where coalesce(v.tipo_sensio,'Venda')='Venda' and coalesce(v.status,'') not like 'Cancel%' and v.data_venda is not null
+            union all
+            select p.data_venda data, p.cliente, (select coalesce(sum(pi.qtd*coalesce(pi.preco,0)*(1-coalesce(pi.desconto,0)/100.0)),0) from pedido_item pi where pi.pedido_id=p.id) - coalesce(p.desconto,0) + coalesce(p.frete,0) total, 'cerne' origem, p.numero
+              from pedido p where p.lancado=1 and p.tipo='cliente' and p.status not in ('Cancelado','Cancelada') and p.data_venda is not null
+                and not exists (select 1 from hist_venda v where cast(v.codigo as text)=p.numero)
+          ) where substr(data,1,7) between ? and ?`, ini12, mes);
+        const rec = await all(DB, `select substr(quitacao,1,7) mes, sum(pago) v from fin_lancamento where tipo='R' and status<>'cancelado' and quitacao is not null and pago>0 and substr(quitacao,1,7) between ? and ? group by 1`, ini12, mes);
+        const recCat = await all(DB, `select coalesce(c.nome,'Sem categoria') nome, sum(l.pago) v from fin_lancamento l left join fin_categoria c on c.id=l.categoria_id
+            where l.tipo='R' and l.status<>'cancelado' and l.pago>0 and l.quitacao between ? and ? group by 1 order by 2 desc`, iniMes, fimMes + ' 99');
+        const ab = await one(DB, `select
+            coalesce(sum(case when vencimento between ? and ? and vencimento>=? then valor-pago end),0) a_vencer_mes,
+            coalesce(sum(case when vencimento between ? and ? and vencimento<? then valor-pago end),0) vencido_mes,
+            coalesce(sum(case when vencimento<? then valor-pago end),0) vencido_total
+          from fin_lancamento where tipo='R' and status<>'cancelado' and valor-pago>0.009`, iniMes, fimMes, hoje, iniMes, fimMes, hoje, hoje);
+        const prox = await all(DB, `select substr(vencimento,1,7) mes, sum(valor-pago) v from fin_lancamento where tipo='R' and status<>'cancelado' and valor-pago>0.009 and vencimento>? and vencimento<=? group by 1 order by 1`, fimMes, fim3);
+        const orc = await all(DB, `select o.status, count(*) n, sum((select coalesce(sum(x.qtd*coalesce(x.preco,0)*(1-coalesce(x.desconto,0)/100.0)),0) from orcamento_item x where x.orcamento_id=o.id) - coalesce(o.desconto,0) + coalesce(o.frete,0)) v
+            from orcamento o where o.status in ('aberto','enviado','aprovado') group by 1`).catch(() => []);
+        return json(req, { mes, hoje, ini12, vendas, recebido: rec, recebido_categoria: recCat, a_receber: { ...ab, proximos: prox }, orcamentos: orc });
       }
 
       // ---------- fotos (guardadas no banco já reduzidas pelo navegador)
