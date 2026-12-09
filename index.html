@@ -2341,9 +2341,9 @@ const abrirExp=tenta(async numero=>{
 // ===== etiqueta de envio (09/12/2026): folha A4 de 27 (3×9), uma por volume, com QR que abre o resumo do envio e a DANFE
 const etiquetasPedido=p=>{
   modal(`<h2 style="margin-top:0">Etiquetas · Pedido ${esc(p.numero)}</h2>
-    <div class="row"><div><div class="mut">Quantas caixas (volumes)</div><input id="eqv" type="number" min="1" max="200" value="${p.etq_volumes||1}" style="width:120px;font-size:18px"></div>
+    <div class="row"><div><div class="mut">Quantas caixas (volumes)</div><input id="eqv" type="number" min="1" max="200" value="${p.etq_volumes||p.itens.filter(i=>/^banco /i.test(i.descricao||'')).reduce((s,i)=>s+Math.round(i.qtd||0),0)||1}" style="width:120px;font-size:18px"></div>
       <div><div class="mut">Começar na posição da folha</div><input id="eqi" type="number" min="1" max="27" value="1" style="width:120px;font-size:18px"></div></div>
-    <p class="mut" style="font-size:12px">Folha A4 de 27 (3 por linha). A posição conta da esquerda pra direita, de cima pra baixo; use pra aproveitar folha já usada.</p>
+    <p class="mut" style="font-size:12px">Folha A4 de 27 (3 por linha). A posição conta da esquerda pra direita, de cima pra baixo; use pra aproveitar folha já usada.<br>Banco vai 1 por caixa: no QR de cada caixa aparece qual banco está dentro.</p>
     <div class="row"><button class="btn" id="eqok">Imprimir etiquetas</button><button class="btn sec" id="mx">Cancelar</button></div>`);
   $('#mx').onclick=()=>modal('');
   $('#eqok').onclick=tenta(async()=>{ const vol=Math.max(1,parseInt($('#eqv').value)||1), ini=$('#eqi').value; $('#eqok').disabled=true;
