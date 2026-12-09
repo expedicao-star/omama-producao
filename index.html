@@ -1088,10 +1088,49 @@ async function tPrecos(){
   $('#psal').onclick=tenta(async()=>{ const r=await api('/api/precos',{itens:Object.entries(mud).map(([id,preco])=>({id:+id,preco}))}); toast('✓ '+r.mudados+' preço(s) salvos'); tPrecos(); });
   des();
 }
+// ===== Plano de vendas (09/12/2026): meta por peça / modelo / R$ até uma data → acompanha o vendido e diz o que produzir
+const fmtN=v=>(Math.round(v*10)/10).toLocaleString('pt-BR');
+function planoCard(x,podeMexer){
+  const val=x.tipo==='valor', f=v=>val?brl2(v):fmtN(v), cor=x.pct>=100?'#16A34A':x.vencida?'#b04545':(x.previsto!=null&&x.previsto<x.meta?'#d97706':'#6d4bd1');
+  return `<div class="card" style="margin-bottom:8px;border-left:5px solid ${cor}"><div class="row" style="justify-content:space-between;gap:8px">
+    <div style="min-width:0"><b style="font-size:16px">${esc(x.nome)}</b><div class="mut" style="font-size:13px">${brData(x.inicio)} até <b>${brData(x.ate)}</b>${x.vencida?' · <b class="bad">prazo passou</b>':' · faltam '+x.dias_rest+' dias'}${x.obs?' · '+esc(x.obs):''}</div></div>
+    ${podeMexer?`<div class="row" style="gap:4px"><button class="btn sec sm" data-mte="${x.id}">✎</button><button class="btn sec sm" data-mtx="${x.id}">✕</button></div>`:''}</div>
+    <div class="row" style="justify-content:space-between;margin-top:8px;font-size:14px"><span><b style="font-size:18px">${f(x.vendido)}</b> de ${f(x.meta)} ${val?'':'peças '}vendid${val?'o':'as'}</span><b style="color:${cor}">${x.pct}%</b></div>
+    <div style="height:10px;background:var(--card2);border-radius:5px;overflow:hidden;margin-top:4px"><div style="height:100%;width:${x.pct}%;background:${cor}"></div></div>
+    <div class="mut" style="font-size:13px;margin-top:6px">${x.pct>=100?'<b style="color:#16A34A">Meta batida!</b>':`Falta ${f(x.falta)}${x.dias_rest>0?' · precisa vender '+(val?brl2(x.por_mes):fmtN(x.por_mes))+' por mês':''}${x.previsto!=null&&!x.vencida?' · no ritmo de hoje chega a '+f(x.previsto):''}`}</div>
+    ${val?'':`<div style="margin-top:8px;padding:8px 10px;border-radius:10px;background:var(--card2);font-size:13px"><b>Fábrica:</b> ${fmtN(x.livre)} pronta(s) livre(s) · ${fmtN(x.em_producao)} em produção pra estoque · ${x.produzir>0?`<b style="color:#d97706">produzir ${x.produzir}</b>`:'<b style="color:#16A34A">não precisa produzir</b>'}
+      ${x.madeira&&x.madeira.length?`<div style="margin-top:3px">Madeira pra isso: ${x.madeira.map(mm=>`${fmtN(mm.qtd)} ${esc(mm.insumo)}`).join(' · ')}</div>`:''}
+      ${x.tipo==='familia'&&x.itens.some(i=>i.livre||i.em_producao)?`<div style="margin-top:3px" class="mut">${x.itens.filter(i=>i.livre||i.em_producao).map(i=>`${esc(i.madeira||i.nome)}: ${i.livre} pronta${i.em_producao?' + '+i.em_producao+' em produção':''}`).join(' · ')}</div>`:''}</div>`}</div>`;
+}
+function planoForm(d,x,depois){
+  const F=x?{...x}:{tipo:'item',inicio:hojeISO(),ate:'',qtd:'',valor:''}; let itemNome=x&&x.tipo==='item'?x.nome:'';
+  modal(`<h2 style="margin-top:0">${x?'Editar plano':'Novo plano de vendas'}</h2>
+    <div class="row" style="gap:6px">${[['item','Uma peça'],['familia','Um modelo (todas as madeiras)'],['valor','Valor em R$']].map(([k,n])=>`<button class="st ${F.tipo===k?'on blue':''}" data-tp="${k}">${n}</button>`).join('')}</div>
+    <div id="pfc" style="margin-top:10px"></div>
+    <div class="row" style="margin-top:8px"><div><div class="mut">De</div><input type="date" id="pfi" value="${F.inicio||''}"></div><div><div class="mut">Até</div><input type="date" id="pfa" value="${F.ate||''}"></div></div>
+    <div class="mut" style="margin-top:8px">Observação</div><input id="pfo" value="${esc(F.obs||'')}" style="width:100%" placeholder="ex.: feira de março, cliente X">
+    <br><br><div class="row"><button class="btn" id="pfs">Salvar</button><button class="btn sec" id="mx">Cancelar</button></div>`);
+  const campo=()=>{ $('#pfc').innerHTML=F.tipo==='item'?`<div class="mut">Peça</div><div class="row" style="gap:6px"><input id="pfb" value="${esc(itemNome)}" placeholder="Buscar peça" style="flex:1"><div><div class="mut" style="font-size:11px">Quantas</div><input id="pfq" type="number" min="1" value="${F.qtd||''}" style="width:90px"></div></div><div id="pfr" class="grid" style="margin-top:6px;max-height:30vh;overflow:auto"></div>`
+      :F.tipo==='familia'?`<div class="row" style="gap:6px"><div style="flex:1"><div class="mut">Modelo</div><select id="pff" style="width:100%"><option value="">Escolha…</option>${d.familias.map(f=>`<option ${F.familia===f.familia?'selected':''}>${esc(f.familia)}</option>`).join('')}</select></div><div><div class="mut">Quantas</div><input id="pfq" type="number" min="1" value="${F.qtd||''}" style="width:90px"></div></div>`
+      :`<div class="mut">Valor (R$)</div><input id="pfv" type="number" min="0" step="100" value="${F.valor||''}" style="width:200px">`;
+    if($('#pfb')){ let t; $('#pfb').oninput=()=>{ clearTimeout(t); t=setTimeout(async()=>{ const q=$('#pfb').value.trim(); if(!q) return $('#pfr').innerHTML=''; const l=await api('/api/itens?tipo=Produto&q='+encodeURIComponent(q));
+      $('#pfr').innerHTML=l.filter(i=>i.ativo).slice(0,30).map(i=>`<div class="chip" data-pi="${i.id}">${esc(i.nome)}<small>${i.codigo}</small></div>`).join('')||'<span class="mut">Nada</span>';
+      $('#pfr').querySelectorAll('[data-pi]').forEach(c=>c.onclick=()=>{ const i=l.find(z=>z.id===+c.dataset.pi); F.item_id=i.id; itemNome=i.nome; $('#pfb').value=i.nome; $('#pfr').innerHTML=''; }); },300); }; } };
+  $('#modal').querySelectorAll('[data-tp]').forEach(b=>b.onclick=()=>{ F.tipo=b.dataset.tp; $('#modal').querySelectorAll('[data-tp]').forEach(z=>z.className='st'+(z===b?' on blue':'')); campo(); });
+  campo(); $('#mx').onclick=()=>modal('');
+  $('#pfs').onclick=tenta(async()=>{ if($('#pfq')) F.qtd=$('#pfq').value; if($('#pfv')) F.valor=$('#pfv').value; if($('#pff')) F.familia=$('#pff').value;
+    if(F.tipo==='item'&&$('#pfb').value.trim()!==itemNome) F.item_id=null;
+    await api('/api/plano-vendas/salvar',{id:x?x.id:null,tipo:F.tipo,item_id:F.item_id,familia:F.familia,qtd:F.qtd,valor:F.valor,inicio:$('#pfi').value,ate:$('#pfa').value,obs:$('#pfo').value.trim()});
+    modal(''); toast('✓ Plano salvo'); depois(); });
+}
+function ligaPlano(root,d,depois){
+  root.querySelectorAll('[data-mte]').forEach(b=>b.onclick=()=>planoForm(d,d.metas.find(x=>x.id===+b.dataset.mte),depois));
+  root.querySelectorAll('[data-mtx]').forEach(b=>b.onclick=tenta(async()=>{ const x=d.metas.find(z=>z.id===+b.dataset.mtx); if(!confirm('Tirar o plano "'+x.nome+'"?')) return; await api(`/api/plano-vendas/${x.id}/apagar`,{}); toast('Plano tirado'); depois(); }));
+}
 // ===== Projeção de vendas (09/12/2026)
 async function tProjecao(){
   S.pmesv=S.pmesv||hojeISO().slice(0,7);
-  const d=await api('/api/projecao?mes='+S.pmesv), m=d.mes, [y,mo]=m.split('-').map(Number);
+  const [d,PL]=await Promise.all([api('/api/projecao?mes='+S.pmesv),api('/api/plano-vendas').catch(()=>({metas:[],familias:[]}))]), m=d.mes, [y,mo]=m.split('-').map(Number), podePl=pode('ped')||pode('com');
   const nomeM=k=>{ const [a,b]=k.split('-').map(Number); return ['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'][b-1]+'/'+String(a).slice(2); };
   const meses=[]; for(let i=11;i>=0;i--){ const dt=new Date(Date.UTC(y,mo-1-i,1)); meses.push(dt.toISOString().slice(0,7)); }
   const vm={}, nm={}; d.vendas.forEach(v=>{ vm[v.mes]=(vm[v.mes]||0)+v.total; nm[v.mes]=(nm[v.mes]||0)+1; });
@@ -1114,6 +1153,8 @@ async function tProjecao(){
       ${card('Recebido no mês',brl2(recM),'vendas que entraram no caixa · média 3 meses '+brl2(medR3),'#16A34A')}
       ${card('A receber no mês',brl2(aRecM),(ab.vencido_mes>0?'<b class="bad">'+brl2(ab.vencido_mes)+' já venceu</b> · ':'')+'a vencer '+brl2(ab.a_vencer_mes),'#d97706')}
       ${card('Orçamentos em aberto',brl2(pipe),(o('aberto').n+o('enviado').n)+' orçamento(s)'+(o('aprovado').n?' · aprovados '+brl2(o('aprovado').v):''),'#8a7fa8')}</div>
+    <div class="row" style="justify-content:space-between;align-items:flex-end"><h2>Plano de vendas</h2>${podePl?'<button class="btn sm" id="plN">+ Novo plano</button>':''}</div>
+    ${PL.metas.length?PL.metas.map(x=>planoCard(x,podePl)).join(''):'<div class="card vazio">Nenhum plano ainda. Ex.: "vender 20 Jaci Preciosa até fev/27". O Cerne acompanha o que já vendeu e mostra pra fábrica o que precisa produzir.</div>'}
     <h2>Últimos 12 meses</h2><div class="card"><div class="row" style="gap:14px;font-size:12px;margin-bottom:8px"><span><i style="display:inline-block;width:10px;height:10px;border-radius:3px;background:#6d4bd1"></i> Vendido</span><span><i style="display:inline-block;width:10px;height:10px;border-radius:3px;background:#16A34A"></i> Recebido</span></div>
       <div style="display:flex;align-items:flex-end;gap:6px;height:190px;overflow-x:auto">${meses.map(k=>`<div style="flex:1;min-width:34px;display:flex;flex-direction:column;align-items:center;height:100%;justify-content:flex-end;cursor:pointer" data-pm="${k}" title="${nomeM(k)} · vendido ${brl2(vm[k]||0)} · recebido ${brl2(rm[k]||0)}">
         <div style="display:flex;gap:2px;align-items:flex-end;height:160px;width:100%;justify-content:center"><div style="width:42%;height:${(vm[k]||0)/mx*100}%;background:#6d4bd1;border-radius:4px 4px 0 0;min-height:${vm[k]?2:0}px"></div><div style="width:42%;height:${(rm[k]||0)/mx*100}%;background:#16A34A;border-radius:4px 4px 0 0;min-height:${rm[k]?2:0}px"></div></div>
@@ -1126,6 +1167,7 @@ async function tProjecao(){
   const muda=k=>{ S.pmesv=k; tProjecao(); };
   $('#pjA').onclick=()=>muda(meses[10]); $('#pjP').onclick=()=>{ const dt=new Date(Date.UTC(y,mo,1)); muda(dt.toISOString().slice(0,7)); };
   app.querySelectorAll('[data-pm]').forEach(b=>b.onclick=()=>muda(b.dataset.pm));
+  if($('#plN')) $('#plN').onclick=()=>planoForm(PL,null,tProjecao); ligaPlano(app,PL,tProjecao);
 }
 function comAcomp(d,P){
   const menos14=new Date(new Date(d.hoje+'T12:00')-14*864e5).toISOString().slice(0,10);
@@ -1487,7 +1529,9 @@ async function tPcp(){
   app.innerHTML=`<div class="row" style="justify-content:space-between"><h2 style="margin:0">PCP · plano da quinzena</h2></div>
     <div class="card" style="margin-top:8px"><div class="row"><div><div class="mut">De</div><input type="date" id="pi" value="${hoje}"></div><div><div class="mut">Até</div><input type="date" id="pf" value="${f.toISOString().slice(0,10)}"></div><button class="btn" id="pn" style="align-self:flex-end">Montar novo PCP</button></div>
     <p class="mut">O sistema olha as peças dos pedidos que ainda não têm OP (por ordem de prazo) e diz quantas dá pra fazer com o bloco que tem no Pátio. Você escolhe e ele cria as OPs.</p></div>
-    <h2>PCPs (plano x realizado)</h2><div class="card" id="pl">Carregando…</div>`;
+    <div id="pcpPlano"></div><h2>PCPs (plano x realizado)</h2><div class="card" id="pl">Carregando…</div>`;
+  api('/api/plano-vendas').then(d=>{ const l=d.metas.filter(x=>x.tipo!=='valor'&&x.produzir>0); if(!l.length||!$('#pcpPlano')) return;
+    $('#pcpPlano').innerHTML=`<h2>Produzir pra estoque (plano de vendas do comercial)</h2><div class="card">${l.map(x=>`<div style="padding:6px 0;border-bottom:1px solid var(--line)"><b>${esc(x.nome)}</b> · <b style="color:#d97706">produzir ${x.produzir}</b> <span class="mut">até ${brData(x.ate)} · meta ${fmtN(x.meta)}, vendidas ${fmtN(x.vendido)}, ${fmtN(x.livre)} pronta(s) livre(s), ${fmtN(x.em_producao)} em produção${x.madeira&&x.madeira.length?' · madeira: '+x.madeira.map(mm=>fmtN(mm.qtd)+' '+esc(mm.insumo)).join(', '):''}</span></div>`).join('')}</div>`; }).catch(()=>{});
   $('#pn').onclick=tenta(async()=>{ const r=await api('/api/pcp',{inicio:$('#pi').value,fim:$('#pf').value}); abrirPcp(r.id,true); });
   const l=await api('/api/pcp');
   $('#pl').innerHTML=l.length?`<table><tr><th>Nº</th><th>Quinzena</th><th class="n">OPs</th><th class="n">Peças</th><th class="n">Finalizadas</th><th>Realizado</th><th></th></tr>${l.map(c=>{ const pc=c.pecas?Math.round(c.prontas/c.pecas*100):0; return `<tr><td>${c.id}</td><td>${brData(c.inicio)} a ${brData(c.fim)}</td><td class="n">${c.itens}</td><td class="n">${fmt(c.pecas)}</td><td class="n">${fmt(c.prontas)}</td><td style="min-width:120px"><div class="bar"><i style="width:${pc}%"></i></div><span class="mut">${pc}%</span></td><td class="n"><button class="btn sec sm" data-c="${c.id}">Abrir</button></td></tr>`}).join('')}</table>`:'<span class="mut">Nenhum PCP ainda.</span>';
