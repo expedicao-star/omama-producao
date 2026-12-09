@@ -2339,15 +2339,21 @@ const abrirExp=tenta(async numero=>{
       toast(r.completo?'Pedido completo enviado':'Envio registrado'); re(); }); };
 });
 // ===== etiqueta de envio (09/12/2026): folha A4 de 27 (3×9), uma por volume, com QR que abre o resumo do envio e a DANFE
-const etiquetasPedido=p=>{
+const etiquetasPedido=tenta(async p=>{
+  const marc=await api(`/api/pedidos/${encodeURIComponent(p.numero)}/caixas`).catch(()=>[]);
+  const bc=[]; p.itens.filter(i=>/^banco /i.test(i.descricao||'')).forEach(i=>{ for(let k=0;k<Math.round(i.qtd||0);k++) bc.push({pi:i.id,nome:i.descricao,cx:null}); });
+  marc.forEach(m=>{ const u=bc.find(x=>x.pi===m.pedido_item_id&&x.cx==null); if(u) u.cx=m.caixa; }); bc.forEach((u,i)=>{ if(u.cx==null) u.cx=i+1; });
   modal(`<h2 style="margin-top:0">Etiquetas · Pedido ${esc(p.numero)}</h2>
     <div class="row"><div><div class="mut">Quantas caixas (volumes)</div><input id="eqv" type="number" min="1" max="200" value="${p.etq_volumes||p.itens.filter(i=>/^banco /i.test(i.descricao||'')).reduce((s,i)=>s+Math.round(i.qtd||0),0)||1}" style="width:120px;font-size:18px"></div>
       <div><div class="mut">Começar na posição da folha</div><input id="eqi" type="number" min="1" max="27" value="1" style="width:120px;font-size:18px"></div></div>
     <p class="mut" style="font-size:12px">Folha A4 de 27 (3 por linha). A posição conta da esquerda pra direita, de cima pra baixo; use pra aproveitar folha já usada.<br>Banco vai 1 por caixa: no QR de cada caixa aparece qual banco está dentro.</p>
+    ${bc.length?`<div class="mut">Qual banco em cada volume</div><div class="card" style="padding:6px 12px;max-height:38vh;overflow:auto">${bc.map((u,i)=>`<div class="row" style="justify-content:space-between;padding:4px 0;border-bottom:1px solid var(--line);flex-wrap:nowrap"><span style="font-size:14px">${esc(u.nome)}</span><select data-bc="${i}">${Array.from({length:Math.max(bc.length,p.etq_volumes||0)},(_,k)=>`<option value="${k+1}" ${u.cx===k+1?'selected':''}>Vol ${k+1}</option>`).join('')}</select></div>`).join('')}</div><br>`:''}
     <div class="row"><button class="btn" id="eqok">Imprimir etiquetas</button><button class="btn sec" id="mx">Cancelar</button></div>`);
   $('#mx').onclick=()=>modal('');
-  $('#eqok').onclick=tenta(async()=>{ const vol=Math.max(1,parseInt($('#eqv').value)||1), ini=$('#eqi').value; $('#eqok').disabled=true;
-  const r=await api(`/api/pedidos/${encodeURIComponent(p.numero)}/etiqueta`,{volumes:vol}); const st=Math.min(27,Math.max(1,parseInt(ini)||1))-1;
+  $('#modal').querySelectorAll('[data-bc]').forEach(sl=>sl.onchange=()=>{ bc[+sl.dataset.bc].cx=+sl.value; });
+  $('#eqok').onclick=tenta(async()=>{ const vol=Math.max(1,parseInt($('#eqv').value)||1), ini=$('#eqi').value;
+  const rep=bc.map(u=>u.cx).filter((c,i,a)=>a.indexOf(c)!==i); if(rep.length) throw new Error('Tem mais de um banco no Vol '+rep[0]+' — ajusta os volumes'); $('#eqok').disabled=true;
+  const r=await api(`/api/pedidos/${encodeURIComponent(p.numero)}/etiqueta`,{volumes:vol,caixas:bc.map(u=>({caixa:u.cx,pedido_item_id:u.pi}))}); const st=Math.min(27,Math.max(1,parseInt(ini)||1))-1;
   const xs=[38.8,105,171.1], ys=[24.7,55.7,86.8,117.8,148.8,179.6,210.6,241.7,272.7];
   let pags=[], cur=[];
   for(let k=1;k<=r.volumes;k++){ const pos=st+k-1, j=pos%27; if(pos>0&&j===0&&cur.length){ pags.push(cur); cur=[]; }
@@ -2366,7 +2372,7 @@ const etiquetasPedido=p=>{
   const Q=fr.contentWindow.qrcode; d.querySelectorAll('[data-q]').forEach(x=>{ const q=Q(0,'M'); q.addData(x.dataset.q); q.make(); x.innerHTML=q.createSvgTag({cellSize:4,margin:0,scalable:true}); });
   modal(''); await new Promise(z=>setTimeout(z,300)); fr.contentWindow.focus(); fr.contentWindow.print();
   toast(`${r.volumes} etiqueta(s) · QR abre ${r.url.replace(/^https?:\/\//,'')}`); });
-};
+});
 // check por pedido (folha da prateleira, mesmo layout do PDF)
 const imprimirCheck=tenta(async numeros=>{
   const PAL=['#0F766E','#E4572E','#4F46E5','#BE185D','#D97706','#15803D','#0284C7','#7C3AED'];
