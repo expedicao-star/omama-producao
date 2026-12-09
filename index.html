@@ -2343,13 +2343,13 @@ const abrirExp=tenta(async numero=>{
 // imprime etiquetas de 1 ou vários pedidos seguidas na mesma folha (A4 de 27, 3×9), a partir da posição st (0..26)
 async function imprimirEtqs(lista,st){
   const xs=[38.8,105,171.1], ys=[24.7,55.7,86.8,117.8,148.8,179.6,210.6,241.7,272.7];
-  let pags=[], cur=[], pos=st;
+  let pags=[], cur=[], pos=st; const lg=document.querySelector('header .omama-r'), LOGO=lg?lg.outerHTML.replace(/class="[^"]*"/,''):'OMAMA';
   for(const r of lista) for(let k=1;k<=r.volumes;k++){ const j=pos%27; if(pos>st&&j===0&&cur.length){ pags.push(cur); cur=[]; }
-    cur.push(`<div class="et" style="left:${xs[j%3]-30.5}mm;top:${ys[Math.floor(j/3)]-13}mm"><div class="qr" data-q="${esc(r.url+'?v='+k)}"></div><div class="tx"><div class="om">OMAMA</div><div class="l">PEDIDO</div><div class="n">${esc(r.pedido)}</div>${r.nf?`<div class="nf">NF ${esc(r.nf)}</div>`:''}<div class="vo">VOL ${k}/${r.volumes}</div></div></div>`); pos++; }
+    cur.push(`<div class="et" style="left:${xs[j%3]-30.5}mm;top:${ys[Math.floor(j/3)]-13}mm"><div class="qr" data-q="${esc(r.url+'?v='+k)}"></div><div class="tx"><div class="om">${LOGO}</div><div class="l">PEDIDO</div><div class="n">${esc(r.pedido)}</div>${r.nf?`<div class="nf">NF ${esc(r.nf)}</div>`:''}<div class="vo">VOL ${k}/${r.volumes}</div></div></div>`); pos++; }
   pags.push(cur);
   const css=`@page{size:A4;margin:0}html,body{margin:0;font-family:Helvetica,Arial,sans-serif;color:#2b1f33}.pg{position:relative;width:210mm;height:297mm;overflow:hidden;page-break-after:always}.pg:last-child{page-break-after:auto}
     .et{position:absolute;width:61mm;height:26mm;display:flex;align-items:center;gap:2.5mm;box-sizing:border-box;padding:0 1mm}.qr{width:24mm;height:24mm;flex:none}.qr svg{width:24mm;height:24mm;display:block}
-    .tx{line-height:1.05;min-width:0}.om{font-weight:900;letter-spacing:.22em;font-size:7pt;color:#6d4bd1}.l{font-size:5.5pt;letter-spacing:.12em;color:#777;margin-top:1mm}.n{font-size:15pt;font-weight:900}.nf{font-size:9pt;font-weight:700;margin-top:.5mm}.vo{font-size:11pt;font-weight:900;margin-top:.8mm}`;
+    .tx{line-height:1.05;min-width:0}.om{font-weight:900;font-size:7pt;color:#9F67F9}.om svg{height:2.8mm;width:auto;display:block}.l{font-size:5.5pt;letter-spacing:.12em;color:#777;margin-top:1mm}.n{font-size:15pt;font-weight:900}.nf{font-size:9pt;font-weight:700;margin-top:.5mm}.vo{font-size:11pt;font-weight:900;margin-top:.8mm}`;
   const doc=`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Etiquetas</title><style>${css}</style></head><body>${pags.map(x=>`<div class="pg">${x.join('')}</div>`).join('')}</body></html>`;
   // imprime por um quadro escondido (funciona no app instalado e no celular, onde abrir janela nova não é suportado)
   const old=document.getElementById('etqFrame'); if(old) old.remove();
