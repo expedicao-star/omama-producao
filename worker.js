@@ -1821,7 +1821,7 @@ const app = {
             join op_operacao oo on oo.id=(select x.id from op_operacao x where x.op_id=o.id and x.status<>'finalizado' order by x.ordem limit 1)
             left join funcionario f on f.id=oo.funcionario_id
             left join pedido_item pi on pi.id=o.pedido_item_id left join pedido pd on pd.id=pi.pedido_id
-            where o.status='aberta' and o.tipo='OP'`),
+            where o.status='aberta' and o.tipo in ('OP','RT')`),
           comercial(DB)]);
         const abertos = c.pedidos.filter(x => !['Transportadora', 'Entregue', 'Cancelada'].includes(x.status));
         const soma = e => abertos.reduce((s, x) => s + ((x.cont || {})[e] || 0), 0);
