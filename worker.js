@@ -876,9 +876,10 @@ async function envioPublico(env, token, danfe, url) {
   const bancos = []; itens.filter(i => /^banco /i.test(i.descricao || '')).forEach(i => { for (let k = 0; k < i.qtd; k++) bancos.push(i.descricao); });
   const marc = v ? ((await DB.prepare('select pi.descricao from pedido_caixa c join pedido_item pi on pi.id=c.pedido_item_id where c.pedido_id=? and c.caixa=? order by pi.id').bind(e.pedido_id, v).all()).results || []) : [];
   const temMarc = v ? (await DB.prepare('select count(*) n from pedido_caixa where pedido_id=?').bind(e.pedido_id).first()).n > 0 : false;
-  const naCaixa = marc.length ? marc.map(x => x.descricao).join(' + ') : (!temMarc && v && bancos[v - 1] ? bancos[v - 1] : null);
+  const grp = {}; marc.forEach(x => { grp[x.descricao] = (grp[x.descricao] || 0) + 1; });
+  const naCaixa = marc.length ? Object.entries(grp).map(([d, n]) => ({ d, n })) : (!temMarc && v && bancos[v - 1] ? [{ d: bancos[v - 1], n: 1 }] : []);
   return html(`${v && e.volumes ? `<div class="vol">Volume ${v} de ${e.volumes}</div>` : ''}
-    ${naCaixa ? `<div class="c" style="border:2px solid #6d4bd1"><div class="k">Nessa caixa</div><div class="v" style="margin-bottom:0">1 × ${escH(naCaixa)}</div></div>` : ''}
+    ${naCaixa.length ? `<div class="c" style="border:2px solid #6d4bd1"><div class="k">Nessa caixa${naCaixa.length > 1 ? ' · ' + naCaixa.reduce((s, x) => s + x.n, 0) + ' peças' : ''}</div>${naCaixa.map(x => `<div class="v" style="margin-bottom:2px">${x.n} × ${escH(x.d)}</div>`).join('')}</div>` : ''}
     <div class="c"><div class="k">Pedido</div><div class="v">${escH(e.numero)}</div><div class="k">Cliente</div><div class="v">${escH(e.cliente || '')}${e.cidade ? `<div class="m">${escH(e.cidade)}${e.uf ? '/' + escH(e.uf) : ''}</div>` : ''}</div>
       <div class="k">Nota fiscal</div><div class="v">${e.nf ? 'NF ' + escH(e.nf) : '<span class="m">NF ainda não emitida</span>'}</div>
       ${e.data || e.transportadora || e.volumes ? `<div class="k">Envio</div><div class="v" style="font-size:16px">${[e.data ? d(e.data) : '', e.transportadora ? escH(e.transportadora) : '', e.volumes ? e.volumes + ' volume' + (e.volumes > 1 ? 's' : '') : ''].filter(Boolean).join(' · ')}</div>` : ''}
