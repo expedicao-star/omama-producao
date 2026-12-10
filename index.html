@@ -482,7 +482,7 @@ const novoRt = tenta(async (pre={})=>{
     <div id="rsel" class="mut" style="margin:10px 0">Nenhum item escolhido</div><div class="mut" style="margin-bottom:8px">RT livre: só controla o trabalho e o tempo, não mexe no estoque.</div>
     <div class="row"><label>Qtd <input id="rq" type="number" min="1" value="1" style="width:90px"></label></div>`}
     <div style="margin-top:10px"><div class="mut">Motivo do retrabalho</div><textarea id="rm" rows="2" style="width:100%">${esc(d&&d.motivo!=='Veio do Sensio'?d.motivo||'':'')}</textarea></div>
-    <div class="row" style="margin-top:8px"><label>Tempo estimado (min, opcional) <input id="rt" type="number" min="0" style="width:90px"></label></div><br>
+    <div class="row" style="margin-top:8px"><label>Tempo estimado (min, opcional · vazio = média dos RTs da mesma peça) <input id="rt" type="number" min="0" style="width:90px"></label></div><br>
     <div class="row"><button class="btn" id="rc">Criar RT</button><button class="btn sec" id="mx">Cancelar</button></div>`);
   $('#mx').onclick=()=>modal('');
   let item=null, t;
