@@ -10,6 +10,20 @@
 <link rel="icon" href="icone.svg" type="image/svg+xml">
 <style>
 .card:has([data-op^="90000"]),.op[data-op^="90000"],tr[data-op^="90000"]{background:repeating-linear-gradient(45deg,#f4f4f4 0 12px,#e6e6e6 12px 24px)!important;border-left-color:#8a8a8a!important}
+.cmpw{max-height:calc(100vh - 190px);overflow:auto;padding:0 2px 8px}
+.cmp{border-collapse:separate;border-spacing:10px 0;min-width:100%}
+.cmp th,.cmp td{border:none!important;padding:10px 12px}
+.cmp td.v,.cmp th.v{background:var(--card);min-width:118px;text-align:right;border-left:1px solid var(--line)!important;border-right:1px solid var(--line)!important}
+.cmp tr.lin td{border-bottom:1px solid var(--line)!important}
+.cmp tr.lin td.v{border-bottom:1px solid var(--line)!important}
+.cmp th{position:sticky;top:0;z-index:2;background:var(--bg)}
+.cmp th.v{border-top:1px solid var(--line)!important;border-radius:14px 14px 0 0;box-shadow:0 2px 0 var(--line)}
+.cmp tr.fim td.v{border-bottom:1px solid var(--line)!important;border-radius:0 0 14px 14px}
+.cmp .rot{position:sticky;left:0;z-index:1;background:var(--bg);min-width:190px;max-width:260px}
+.cmp th.rot{z-index:3}
+.cmp .v.agora{background:var(--card2)}
+.cmp tr.grp td{padding-top:16px}
+@media print{.cmpw{max-height:none;overflow:visible}}
 .dica{font-size:11px;color:var(--mut);line-height:1.35;margin-top:5px;font-weight:400}.grid.k4{grid-template-columns:repeat(4,minmax(0,1fr))}@media(max-width:700px){.grid.k4{grid-template-columns:repeat(2,minmax(0,1fr))}}
 :root{--bg:#f8f6ff;--card:#ffffff;--card2:#efeaff;--line:#e2daf7;--txt:#241d33;--mut:#766f8a;--amb:#7c55e0;--lil:#9f76ff;--ok:#2f9e5b;--bad:#d2453b;--mid:#d49a1f;--blue:#6fa8dc}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -1697,13 +1711,61 @@ async function tPainel(tv){
 }
 
 // ===== relatório semanal
+// ===== comparar semanas (10/12/2026): semanas lado a lado, mesmas contas do relatório da Semana
+async function tSemComp(){
+  const N=S.semN||4, ad=(x,n)=>{ const d=new Date(x+'T12:00'); d.setDate(d.getDate()+n); return d.toISOString().slice(0,10); };
+  const segF=x=>{ const d=new Date(x+'T12:00'); d.setDate(d.getDate()-((d.getDay()+6)%7)); return d.toISOString().slice(0,10); };
+  const ult=segF(S.semCompFim||hojeISO()), hoje=hojeISO(), W=[]; for(let i=N-1;i>=0;i--){ const de=ad(ult,-7*i); W.push({de,ate:ad(de,6),n:47+Math.round((Date.parse(de)-Date.parse('2026-11-23'))/6048e5)}); }
+  const mv=k=>{ S.semCompFim=ad(ult,7*k); tSemComp(); };
+  app.innerHTML=`<div class="row noprint" style="gap:6px;flex-wrap:wrap"><button class="btn sec sm" id="cvolta">← Relatório da semana</button><button class="btn sec sm" id="cp">◀</button><button class="btn sec sm" id="ch">Até esta semana</button><button class="btn sec sm" id="cn" ${ad(ult,7)>hoje?'disabled':''}>▶</button><div class="sp" style="flex:1"></div>${[4,6,8].map(n=>`<button class="st ${N===n?'on blue':''}" data-cn="${n}">${n} semanas</button>`).join('')}<button class="btn" id="ci">Imprimir / PDF</button></div><h2 style="margin:12px 0 4px">Comparar semanas</h2><p class="mut" style="margin:0 0 10px">Seta verde = melhorou, vermelha = piorou, em relação à semana anterior. "—" = sem dado naquela semana.</p><div id="cr" class="card vazio">Carregando…</div>`;
+  $('#cvolta').onclick=()=>{ S.semComp=0; tSemana(); }; $('#cp').onclick=()=>mv(-1); $('#cn').onclick=()=>mv(1); $('#ch').onclick=()=>{ S.semCompFim=null; tSemComp(); }; $('#ci').onclick=()=>print();
+  app.querySelectorAll('[data-cn]').forEach(b=>b.onclick=()=>{ S.semN=+b.dataset.cn; tSemComp(); });
+  const nada=()=>null, soma=(L,fn)=>L.reduce((a,x)=>a+(+fn(x)||0),0);
+  const [c,pn]=await Promise.all([api('/api/comercial').catch(nada),api('/api/painel').catch(nada)]);
+  const D=await Promise.all(W.map(w=>Promise.all([api(`/api/semana?de=${w.de}&ate=${w.ate}`),api(`/api/defeitos/resumo?de=${w.de}&ate=${w.ate}`).catch(nada),api(`/api/presenca?de=${w.de}&ate=${w.ate}`).catch(()=>[]),api(`/api/ponto/semana?de=${w.de}&ate=${w.ate}`).catch(nada),api(`/api/custos?de=${w.de}&ate=${w.ate}`).catch(nada)])));
+  const peds=c?c.pedidos:[];
+  const opsDe=x=>[...x.finalizadas,...((x.historico_sensio||{}).finalizadas||[])].filter(o=>+o.codigo<100000);
+  const saidas=x=>{ const m={}; [...(x.envios||[]),...(x.envios_manuais||[])].forEach(e=>{ m[e.numero]=m[e.numero]||{pecas:0}; m[e.numero].pecas+=e.pecas||0; }); ((x.historico_sensio||{}).faturamento||[]).forEach(n=>{ const k=String(n.numero); if(!m[k]) m[k]={pecas:0}; }); return Object.values(m); };
+  const noPrazo=x=>{ const m={}; [...(x.envios||[]),...(x.envios_manuais||[]),...((x.historico_sensio||{}).faturamento||[]).map(n=>({numero:String(n.numero),data:n.data}))].forEach(e=>{ if(!m[e.numero]||e.data>m[e.numero]) m[e.numero]=e.data; }); return Object.entries(m).map(([n,d])=>{ const p=peds.find(q=>String(q.numero)===String(n)); return p&&!p.pos_venda&&p.tipo==='cliente'&&p.prazo_comercial?String(d).slice(0,10)<=p.prazo_comercial:null; }).filter(v=>v!==null); };
+  const M=W.map((w,i)=>{ const [s,df,pr,pt,cu]=D[i], hs=pn&&pn.semanas.find(x=>x.inicio===w.de&&x.fonte!=='sistema'), ops=opsDe(s);
+    const QC=s.qualidade||[], qTot=soma(QC,x=>x.n), qBom=soma(QC.filter(x=>x.classe==='A'||x.classe==='B'),x=>x.n), sa=saidas(s), np=noPrazo(s);
+    const V=peds.filter(p=>p.tipo==='cliente'&&p.data_pagamento&&p.data_pagamento>=w.de&&p.data_pagamento<=w.ate), PT=pt?pt.pessoas||[]:[];
+    const cont=st=>(pr||[]).filter(x=>x.status===st).length, temPt=PT.some(x=>x.ponto);
+    return { atual:w.de<=hoje&&hoje<=w.ate,
+      pecas:hs?hs.pecas:ops.reduce((a,o)=>a+o.qtd,0), bancos:hs?hs.bancos:ops.filter(o=>/^Banco/.test(o.nome)).reduce((a,o)=>a+o.qtd,0),
+      rt:hs?null:(s.finalizadas||[]).filter(o=>+o.codigo>=100000).reduce((a,o)=>a+(o.qtd||0),0), horas:hs?(hs.horas??null):soma(s.setores||[],x=>x.horas), criadas:hs?null:(s.criadas||{}).n||0,
+      ab:qTot?Math.round(qBom/qTot*100):null, qtot:hs?null:qTot, defeitos:hs?null:df?soma(df.porMotivo||[],x=>x.qtd):null,
+      vendas:soma(V,p=>p.valor), nvendas:V.length, produzido:!hs&&cu&&cu.produzido?soma(cu.produzido,x=>x.qtd*(x.preco||0)):null,
+      env:hs?null:soma(sa,x=>x.pecas), penv:sa.length, prazo:np.length?Math.round(np.filter(Boolean).length/np.length*100):null,
+      ponto:temPt?soma(PT,x=>x.trabalhado)/60:null, extra:temPt?soma(PT,x=>x.extra)/60:null, esqueceu:temPt?soma(PT,x=>x.esqueceu):null, pre:!!hs,
+      fa:hs?null:cont('falta_injustificada')+cont('atraso') }; });
+  const rs=v=>Math.abs(v)>=1000?'R$ '+fmt(v/1000,1)+' mil':brl2(v), h=v=>fmt(v,0)+' h', pc=v=>v+'%', n=v=>fmt(v);
+  const LIN=[
+    ['Peças novas no P.A.','pecas',n,1,'Terminaram todas as etapas. BF = tudo que não é banco.',x=>x.bancos+' banco'+(x.bancos===1?'':'s')+' · '+(x.pecas-x.bancos)+' BF'],
+    ['Horas de trabalho feito','horas',h,1,'Tempo padrão das etapas terminadas.'],
+    ['Produzido (preço de tabela)','produzido',rs,1,'Valor do que a fábrica terminou.'],
+    ['Classe A/B no CQ','ab',pc,1,'Peças que saíram boas pra venda.'],
+    ['Defeitos','defeitos',n,-1,'Peças que foram pro Defeito.'],
+    ['Peças enviadas','env',n,1,'Saíram pra cliente.',x=>x.penv+' pedido'+(x.penv===1?'':'s')],
+    ['Pedidos no prazo','prazo',pc,1,'Enviados até o prazo do cliente.'],
+    ['Faltas e atrasos','fa',n,-1,'Lançados na Assiduidade.'],
+  ];
+  const cel=(L,i)=>{ const [,k,f,bom,,sub]=L, x=M[i], v=x[k]; if(v===null||v===undefined) return `<td class="v mut ${x.atual?'agora':''}">—</td>`;
+    let seta=''; const ant=i>0?M[i-1][k]:null;
+    if(i>0&&!x.atual&&ant!==null&&ant!==undefined&&bom!==0&&Math.round(v*10)!==Math.round(ant*10)){ const sob=v>ant, ok=bom>0?sob:!sob; seta=` <span style="font-size:11px;color:${ok?'var(--ok)':'var(--bad)'}">${sob?'▲':'▼'}</span>`; }
+    return `<td class="v ${x.atual?'agora':''}"><b style="font-size:16px">${f(v)}</b>${seta}${sub?`<div class="mut" style="font-size:11px">${sub(x)}</div>`:''}</td>`; };
+  $('#cr').className='cmpw';
+  $('#cr').innerHTML=`<table class="cmp"><tr><th class="rot"></th>${W.map((w,i)=>`<th class="v ${M[i].atual?'agora':''}" style="text-align:right"><div style="font-size:15px;color:var(--txt)">Semana ${w.n}</div><div class="mut" style="font-weight:400;font-size:11px;text-transform:none;letter-spacing:0">${brData(w.de).slice(0,5)} a ${brData(w.ate).slice(0,5)}${M[i].atual?'<br><b class="midc">em andamento</b>':M[i].pre?'<br>antes do Cerne (Sensio)':''}</div></th>`).join('')}</tr>
+    ${LIN.map((L,j)=>L.length===1?`<tr class="grp"><td class="rot"><b style="text-transform:uppercase;font-size:12px;letter-spacing:.06em;color:var(--amb)">${L[0]}</b></td>${W.map((w,i)=>`<td class="v ${M[i].atual?'agora':''}"></td>`).join('')}</tr>`:`<tr class="lin ${j===LIN.length-1?'fim':''}"><td class="rot">${L[0]}<div class="dica" style="margin-top:2px">${L[4]}</div></td>${W.map((w,i)=>cel(L,i)).join('')}</tr>`).join('')}</table>`;
+}
 async function tSemana(){
+  if(S.semComp) return tSemComp();
   const base=S.semana||hojeISO(), d=new Date(base+'T12:00'); d.setDate(d.getDate()-((d.getDay()+6)%7)); const de=d.toISOString().slice(0,10); d.setDate(d.getDate()+6); const ate=d.toISOString().slice(0,10);
   const p0=new Date(de+'T12:00'); p0.setDate(p0.getDate()-7); const de0=p0.toISOString().slice(0,10); p0.setDate(p0.getDate()+6); const ate0=p0.toISOString().slice(0,10);
   const mv=n=>{ const x=new Date(de+'T12:00'); x.setDate(x.getDate()+7*n); S.semana=x.toISOString().slice(0,10); tSemana(); };
   const nS=47+Math.round((Date.parse(de)-Date.parse('2026-11-23'))/6048e5);
-  app.innerHTML=`<div class="row noprint"><button class="btn sec sm" id="sp">◀</button><button class="btn sec sm" id="sh">Esta semana</button><button class="btn sec sm" id="sn">▶</button><div class="sp" style="flex:1"></div><span style="display:inline-flex;gap:0"><button class="btn sm" id="lneg" style="border-radius:8px 0 0 8px">Negócio</button><button class="btn sm" id="lfab" style="border-radius:0 8px 8px 0">Fábrica</button></span><button class="btn" id="si">Imprimir / PDF</button></div><div id="sr" class="vazio">Carregando…</div>`;
-  $('#sp').onclick=()=>mv(-1); $('#sn').onclick=()=>mv(1); $('#sh').onclick=()=>{S.semana=null;tSemana();}; $('#si').onclick=()=>print();
+  app.innerHTML=`<div class="row noprint"><button class="btn sec sm" id="sp">◀</button><button class="btn sec sm" id="sh">Esta semana</button><button class="btn sec sm" id="sn">▶</button><button class="btn sec sm" id="scomp">Comparar semanas</button><div class="sp" style="flex:1"></div><span style="display:inline-flex;gap:0"><button class="btn sm" id="lneg" style="border-radius:8px 0 0 8px">Negócio</button><button class="btn sm" id="lfab" style="border-radius:0 8px 8px 0">Fábrica</button></span><button class="btn" id="si">Imprimir / PDF</button></div><div id="sr" class="vazio">Carregando…</div>`;
+  $('#sp').onclick=()=>mv(-1); $('#sn').onclick=()=>mv(1); $('#scomp').onclick=()=>{ S.semComp=1; S.semCompFim=S.semana||null; tSemComp(); }; $('#sh').onclick=()=>{S.semana=null;tSemana();}; $('#si').onclick=()=>print();
   if(ate>=hojeISO()) $('#sn').disabled=true;
   if(de>hojeISO()){ $('#sr').className='card vazio'; $('#sr').textContent=`A semana ${nS} (${brData(de)} a ${brData(ate)}) ainda não começou.`; return; }
   const nada=()=>null;
