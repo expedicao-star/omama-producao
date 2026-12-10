@@ -851,14 +851,16 @@ async function envioPublico(env, token, danfe, url) {
   // a etiqueta pode ser do pedido (09/12, padrão) ou de um envio (versão anterior)
   let e = await DB.prepare(`select 'envio' tipo, e.id, e.pedido_id, e.nf, e.volumes, e.data, e.transportadora, e.nfe_sensio_id, p.numero, coalesce(c.nome, p.cliente) cliente, c.cidade, c.uf from envio e join pedido p on p.id=e.pedido_id left join cliente c on c.id=p.cliente_id where e.token=?`).bind(token).first();
   if (!e) e = await DB.prepare(`select 'pedido' tipo, p.id, p.id pedido_id, coalesce((select x.nf from envio x where x.pedido_id=p.id and coalesce(x.nf,'')<>'' order by x.id desc limit 1), p.nf_sensio) nf, p.etq_volumes volumes,
-      (select x.data from envio x where x.pedido_id=p.id order by x.id desc limit 1) data, (select x.transportadora from envio x where x.pedido_id=p.id order by x.id desc limit 1) transportadora, p.nfe_sensio_id, p.numero, coalesce(c.nome, p.cliente) cliente, c.cidade, c.uf
+      (select x.data from envio x where x.pedido_id=p.id order by x.id desc limit 1) data, (select x.transportadora from envio x where x.pedido_id=p.id order by x.id desc limit 1) transportadora, p.nfe_sensio_id, p.nf_sensio nf_ped, p.numero, coalesce(c.nome, p.cliente) cliente, c.cidade, c.uf
     from pedido p left join cliente c on c.id=p.cliente_id where p.etq_token=?`).bind(token).first();
   if (!e) return html('<div class="c">Etiqueta não encontrada.</div>', 404);
   const tab = e.tipo === 'envio' ? 'envio' : 'pedido';
-  if (!e.nfe_sensio_id) { // procura a NF no Sensio (e guarda) — assim a DANFE aparece sozinha quando a nota for emitida
+  if (!e.nfe_sensio_id || tab === 'pedido') { // procura a NF no Sensio (e guarda). Etiqueta do pedido: confere sempre (10/12: nota cancelada e reemitida troca sozinha)
     const n = await nfDoSensio(env, e.numero).catch(() => null);
-    if (n && (!e.nf || parseInt(String(e.nf).replace(/\D/g, ''), 10) === parseInt(n.nNF, 10) || tab === 'pedido')) {
-      e.nfe_sensio_id = n.id; if (!e.nf) e.nf = n.nNF;
+    const deEnvio = tab === 'pedido' && e.nf && String(e.nf) !== String(e.nf_ped || '');
+    if (n && tab === 'pedido' && n.id === e.nfe_sensio_id && String(n.nNF) === String(e.nf_ped || '')) { /* igual: nada a fazer */ }
+    else if (n && (!e.nf || parseInt(String(e.nf).replace(/\D/g, ''), 10) === parseInt(n.nNF, 10) || tab === 'pedido')) {
+      e.nfe_sensio_id = n.id; if (!e.nf || (tab === 'pedido' && !deEnvio)) e.nf = n.nNF;
       await DB.prepare(`update ${tab} set nfe_sensio_id=?${tab === 'pedido' ? ', nf_sensio=?' : ''} where id=?`).bind(...(tab === 'pedido' ? [n.id, n.nNF, e.id] : [n.id, e.id])).run();
     }
   }
@@ -2714,7 +2716,8 @@ const app = {
         if (!tk) { const a = new Uint8Array(12); crypto.getRandomValues(a); const C = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789'; tk = [...a].map(x => C[x % C.length]).join(''); }
         const vol = Math.max(1, Math.min(200, Number(body.volumes) || pd.etq_volumes || 1));
         let nf = (await one(DB, "select nf from envio where pedido_id=? and coalesce(nf,'')<>'' order by id desc limit 1", pd.id) || {}).nf || pd.nf_sensio, nfeId = pd.nfe_sensio_id;
-        if (!nfeId) { const n = await nfDoSensio(env, pd.numero).catch(() => null); if (n) { nfeId = n.id; nf = nf || n.nNF; } }
+        { const temEnvio = !!(await one(DB, "select 1 x from envio where pedido_id=? and coalesce(nf,'')<>'' limit 1", pd.id)); // 10/12: confere sempre no Sensio (nota cancelada e reemitida)
+          const n = await nfDoSensio(env, pd.numero).catch(() => null); if (n) { nfeId = n.id; if (!temEnvio || !nf) nf = n.nNF; } }
         await DB.prepare('update pedido set etq_token=?, etq_volumes=?, nfe_sensio_id=coalesce(?, nfe_sensio_id), nf_sensio=coalesce(?, nf_sensio) where id=?').bind(tk, vol, nfeId || null, nf || null, pd.id).run();
         if (Array.isArray(body.caixas)) { const its = new Set((await all(DB, 'select id from pedido_item where pedido_id=?', pd.id)).map(x => x.id)); // qual banco vai em qual volume
           await DB.batch([DB.prepare('delete from pedido_caixa where pedido_id=?').bind(pd.id), ...body.caixas.filter(c => its.has(Number(c.pedido_item_id)) && Number(c.caixa) >= 1 && Number(c.caixa) <= vol)
