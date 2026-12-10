@@ -2494,21 +2494,36 @@ const etiquetasLote=tenta(async ns=>{
 });
 const etiquetasPedido=tenta(async p=>{
   const marc=await api(`/api/pedidos/${encodeURIComponent(p.numero)}/caixas`).catch(()=>[]);
-  const bc=[]; p.itens.filter(i=>/^banco /i.test(i.descricao||'')).forEach(i=>{ for(let k=0;k<Math.round(i.qtd||0);k++) bc.push({pi:i.id,nome:i.descricao,cx:null}); });
-  marc.forEach(m=>{ const u=bc.find(x=>x.pi===m.pedido_item_id&&x.cx==null); if(u) u.cx=m.caixa; }); bc.forEach((u,i)=>{ if(u.cx==null) u.cx=i+1; });
+  // bancos: 1 por caixa (sem escolha, vão na ordem) · BF (o resto): várias por caixa, quem embala escolhe a caixa de cada peça
+  const un=[]; p.itens.forEach(i=>{ for(let k=0;k<Math.round(i.qtd||0);k++) un.push({pi:i.id,nome:i.descricao,b:/^banco /i.test(i.descricao||''),cx:null}); });
+  marc.forEach(m=>{ const u=un.find(x=>x.pi===m.pedido_item_id&&x.cx==null); if(u) u.cx=m.caixa; });
+  const bc=un.filter(u=>u.b), bf=un.filter(u=>!u.b); if(!marc.length) bc.forEach((u,i)=>{ u.cx=i+1; });
+  const vol0=p.etq_volumes||Math.max(bc.length,...un.map(u=>u.cx||0))||1;
+  const linha=(u,i)=>`<div class="row" style="justify-content:space-between;padding:4px 0;border-bottom:1px solid var(--line);flex-wrap:nowrap;gap:8px"><span style="font-size:14px">${esc(u.nome)}</span><select data-un="${i}" style="min-width:86px"></select></div>`;
   modal(`<h2 style="margin-top:0">Etiquetas · Pedido ${esc(p.numero)}</h2>
-    <div class="row"><div><div class="mut">Quantas caixas (volumes)</div><input id="eqv" type="number" min="1" max="200" value="${p.etq_volumes||p.itens.filter(i=>/^banco /i.test(i.descricao||'')).reduce((s,i)=>s+Math.round(i.qtd||0),0)||1}" style="width:120px;font-size:18px"></div>
+    <div class="row"><div><div class="mut">Quantas caixas (volumes)</div><input id="eqv" type="number" min="1" max="200" value="${vol0}" style="width:120px;font-size:18px"></div>
       <div><div class="mut">Começar na posição da folha</div><input id="eqi" type="number" min="1" max="27" value="1" style="width:120px;font-size:18px"></div></div>
-    <p class="mut" style="font-size:12px">Folha A4 de 27 (3 por linha). A posição conta da esquerda pra direita, de cima pra baixo; use pra aproveitar folha já usada.<br>Banco vai 1 por caixa: no QR de cada caixa aparece qual banco está dentro.</p>
-    ${bc.length?`<div class="mut">Qual banco em cada volume</div><div class="card" style="padding:6px 12px;max-height:38vh;overflow:auto">${bc.map((u,i)=>`<div class="row" style="justify-content:space-between;padding:4px 0;border-bottom:1px solid var(--line);flex-wrap:nowrap"><span style="font-size:14px">${esc(u.nome)}</span><select data-bc="${i}">${Array.from({length:Math.max(bc.length,p.etq_volumes||0)},(_,k)=>`<option value="${k+1}" ${u.cx===k+1?'selected':''}>Vol ${k+1}</option>`).join('')}</select></div>`).join('')}</div><br>`:''}
+    <p class="mut" style="font-size:12px">Folha A4 de 27 (3 por linha). A posição conta da esquerda pra direita, de cima pra baixo; use pra aproveitar folha já usada. No QR de cada caixa aparece o que está dentro.</p>
+    <div style="max-height:46vh;overflow:auto">
+    ${bc.length?`<div class="mut" style="margin-top:4px"><b>Bancos</b> · 1 por caixa</div><div class="card" style="padding:6px 12px">${un.map((u,i)=>u.b?linha(u,i):'').join('')}</div>`:''}
+    ${bf.length?`<div class="mut" style="margin-top:8px"><b>Outras peças (BF)</b> · escolha a caixa de cada uma (pode ir mais de uma por caixa)</div><div class="card" style="padding:6px 12px">${un.map((u,i)=>u.b?'':linha(u,i)).join('')}</div>`:''}
+    </div><div id="eqres" class="mut" style="font-size:13px;margin:8px 0"></div>
     <div class="row"><button class="btn" id="eqok">Imprimir etiquetas</button><button class="btn sec" id="mx">Cancelar</button></div>`);
+  const nVol=()=>Math.max(1,Math.min(200,parseInt($('#eqv').value)||1));
+  const resumo=()=>{ const n=nVol(), cont=Array.from({length:n},()=>0); let sem=0; un.forEach(u=>{ if(u.cx&&u.cx<=n) cont[u.cx-1]++; else sem++; });
+    $('#eqres').innerHTML=cont.map((c,k)=>`Vol ${k+1}: <b>${c}</b>`).join(' · ')+(sem?` · <span class="bad"><b>${sem} peça${sem>1?'s':''} sem caixa</b></span>`:''); };
+  const opcoes=()=>{ const n=nVol(); $('#modal').querySelectorAll('[data-un]').forEach(sl=>{ const u=un[+sl.dataset.un]; if(u.cx>n) u.cx=null;
+    sl.innerHTML=`<option value="">Vol ?</option>`+Array.from({length:n},(_,k)=>`<option value="${k+1}" ${u.cx===k+1?'selected':''}>Vol ${k+1}</option>`).join(''); sl.style.borderColor=u.cx?'':'var(--mid)'; }); resumo(); };
+  opcoes(); $('#eqv').oninput=opcoes;
   $('#mx').onclick=()=>modal('');
-  $('#modal').querySelectorAll('[data-bc]').forEach(sl=>sl.onchange=()=>{ bc[+sl.dataset.bc].cx=+sl.value; });
-  $('#eqok').onclick=tenta(async()=>{ const vol=Math.max(1,parseInt($('#eqv').value)||1), ini=$('#eqi').value;
-  const rep=bc.map(u=>u.cx).filter((c,i,a)=>a.indexOf(c)!==i); if(rep.length) throw new Error('Tem mais de um banco no Vol '+rep[0]+' — ajusta os volumes'); $('#eqok').disabled=true;
-  const r=await api(`/api/pedidos/${encodeURIComponent(p.numero)}/etiqueta`,{volumes:vol,caixas:bc.map(u=>({caixa:u.cx,pedido_item_id:u.pi}))}); const st=Math.min(27,Math.max(1,parseInt(ini)||1))-1;
-  await imprimirEtqs([r],st);
-  toast(`${r.volumes} etiqueta(s) · QR abre ${r.url.replace(/^https?:\/\//,'')}`); });
+  $('#modal').querySelectorAll('[data-un]').forEach(sl=>sl.onchange=()=>{ un[+sl.dataset.un].cx=sl.value?+sl.value:null; sl.style.borderColor=sl.value?'':'var(--mid)'; resumo(); });
+  $('#eqok').onclick=tenta(async()=>{ const vol=nVol(), ini=$('#eqi').value;
+    const cb=bc.map(u=>u.cx).filter(Boolean), rep=cb.filter((c,i,a)=>a.indexOf(c)!==i); if(rep.length) throw new Error('Tem mais de um banco no Vol '+rep[0]+' — ajusta os volumes');
+    if(bc.some(u=>!u.cx)) throw new Error('Escolha a caixa de todos os bancos'); $('#eqok').disabled=true;
+    const r=await api(`/api/pedidos/${encodeURIComponent(p.numero)}/etiqueta`,{volumes:vol,caixas:un.filter(u=>u.cx).map(u=>({caixa:u.cx,pedido_item_id:u.pi}))}); const st=Math.min(27,Math.max(1,parseInt(ini)||1))-1;
+    await imprimirEtqs([r],st);
+    const sem=un.filter(u=>!u.cx).length;
+    toast(`${r.volumes} etiqueta(s)${sem?` · ${sem} peça(s) sem caixa`:''} · QR abre ${r.url.replace(/^https?:\/\//,'')}`); });
 });
 // check por pedido (folha da prateleira, mesmo layout do PDF)
 const imprimirCheck=tenta(async numeros=>{
