@@ -208,7 +208,9 @@ const PONTO_DDL = ["create table if not exists ponto (id integer primary key, fu
   "insert or ignore into migracao values('escala_foguistas')",
   // 04/12: quem tem banco de horas não leva atraso/falta automático — chegar depois só desconta do banco
   "alter table ponto add column tipo_manual text",
-  "delete from presenca where auto=1 and funcionario_id in (select id from funcionario where banco_horas=1)"];
+  "delete from presenca where auto=1 and funcionario_id in (select id from funcionario where banco_horas=1)",
+  // 11/12 (Emanuel): hora extra da produção só conta com código de autorização (igual à saída antecipada). ADM fica fora; sábado/domingo continuam contando
+  "alter table ponto_codigo add column tipo text", "alter table ponto add column extra_ok int"];
 // reconhecimento facial: descritor de 128 números (face-api no tablet); o servidor confere a distância com os rostos cadastrados
 const USA_PONTO = "(f.pin_hash is not null or exists (select 1 from ponto_rosto r where r.funcionario_id=f.id))";
 const LIMIAR_ROSTO = 0.5;
@@ -262,17 +264,18 @@ const fimJ = j => hm(j.saida) + (hm(j.saida) <= hm(j.entrada) ? 1440 : 0); // sa
 const jornadaMin = j => j && j.entrada && j.saida ? fimJ(j) - hm(j.entrada) - (j.saida_almoco && j.volta_almoco ? hm(j.volta_almoco) - hm(j.saida_almoco) : 0) : 0;
 const ABONA = ['atestado', 'folga', 'falta_justificada'];
 // conta de um dia: bat = minutos do dia (Manaus) das batidas válidas, em ordem
-function calcPonto(bat, jor, status, feriado, tol, ehHoje, forc) {
+function calcPonto(bat, jor, status, feriado, tol, ehHoje, forc, extraOk = true) {
   const T = tiposDia(bat, jor, false, forc), semAlmoco = !!(forc && forc.includes('Saída sem almoço')); let trab = 0, ab = null, semSaidaAlm = false;
   const ini = jor && jor.entrada && !feriado ? hm(jor.entrada) : null; // 11/12 (Emanuel): chegar antes do horário não é hora extra — a entrada antes da hora conta a partir da hora da jornada
-  bat.forEach((m0, i) => { const t = T.tipos[i], m = i === 0 && t === 'Entrada' && ini !== null && m0 < ini ? ini : m0;
+  const teto = !extraOk && ini !== null && jor.saida ? fimJ(jor) : null; // 11/12: hora extra sem autorização não conta — depois do fim da jornada nada soma
+  bat.forEach((m0, i) => { const t = T.tipos[i], m1 = i === 0 && t === 'Entrada' && ini !== null && m0 < ini ? ini : m0, m = teto !== null ? Math.min(m1, teto) : m1;
     if (ABRE.has(t)) { if (ab !== null && t === 'Volta almoço') { semSaidaAlm = true; const sa = hm(jor.saida_almoco); if (sa > ab) trab += Math.min(sa, m) - ab; } ab = m; } // esqueceu a saída do almoço: conta como saiu na hora do almoço
     else if (ab !== null) { trab += m - ab;
       if (!semAlmoco && jor && jor.saida_almoco && jor.volta_almoco && T.tipos[i] === 'Saída' && !T.tipos.some(x => x === 'Saída almoço' || x === 'Volta almoço')) { // não bateu nada no almoço: desconta o almoço da jornada
         const desc = Math.max(0, Math.min(m, hm(jor.volta_almoco)) - Math.max(ab, hm(jor.saida_almoco))); if (desc) { trab -= desc; semSaidaAlm = true; } }
       ab = null; } });
   const aberto = ab !== null;
-  if (aberto && ehHoje) { const n = new Date(Date.now() - 4 * 3600e3); trab += Math.max(0, n.getUTCHours() * 60 + n.getUTCMinutes() - ab); }
+  if (aberto && ehHoje) { const n = new Date(Date.now() - 4 * 3600e3), nm = n.getUTCHours() * 60 + n.getUTCMinutes(); trab += Math.max(0, (teto !== null ? Math.min(nm, teto) : nm) - ab); }
   const util = !!(jor && jor.entrada) && !feriado;
   const previsto = util && !ABONA.includes(status) ? jornadaMin(jor) : 0;
   let saldo = trab - previsto; if (Math.abs(saldo) <= tol) saldo = 0;
@@ -282,7 +285,7 @@ function calcPonto(bat, jor, status, feriado, tol, ehHoje, forc) {
   return { trabalhado: Math.round(trab), previsto, saldo: Math.round(saldo), atraso, saiu_cedo: saiuCedo, aberto, incompleto: aberto && !ehHoje, util, sem_saida_alm: semSaidaAlm, sem_almoco: semAlmoco };
 }
 async function pontoBase(DB) {
-  const [J, P, F, L, BH, JF, ES] = await Promise.all([all(DB, 'select * from ponto_jornada'), all(DB, 'select k, v from ponto_param'), all(DB, 'select data from feriado').catch(() => []), all(DB, 'select id from funcionario where ponto_livre=1').catch(() => []), all(DB, 'select id from funcionario where banco_horas=1').catch(() => []), all(DB, 'select * from ponto_jornada_func').catch(() => []), all(DB, 'select * from ponto_escala').catch(() => [])]);
+  const [J, P, F, L, BH, JF, ES, AD] = await Promise.all([all(DB, 'select * from ponto_jornada'), all(DB, 'select k, v from ponto_param'), all(DB, 'select data from feriado').catch(() => []), all(DB, 'select id from funcionario where ponto_livre=1').catch(() => []), all(DB, 'select id from funcionario where banco_horas=1').catch(() => []), all(DB, 'select * from ponto_jornada_func').catch(() => []), all(DB, 'select * from ponto_escala').catch(() => []), all(DB, "select f.id from funcionario f join setor s on s.id=f.setor_id where s.nome='ADM'").catch(() => [])]);
   const prm = Object.fromEntries(P.map(x => [x.k, x.v]));
   const jf = {}; for (const j of JF) (jf[j.funcionario_id] = jf[j.funcionario_id] || {})[j.dia] = j;
   const jor = Object.fromEntries(J.map(j => [j.dia, j]));
@@ -290,14 +293,14 @@ async function pontoBase(DB) {
   // escala (12×36): trabalha em dias alternados a partir de ref; sem almoço; o dia é o do início do turno
   const jorDe = (fid, dow, data) => { const e = esc[fid]; if (e) { if (!data) return null; const dd = Math.round((Date.parse(data + 'T12:00:00Z') - Date.parse(e.ref + 'T12:00:00Z')) / 864e5); return ((dd % 2) + 2) % 2 === 0 ? { dia: dow, entrada: e.entrada, saida: e.saida, saida_almoco: null, volta_almoco: null, escala: true } : null; }
     return jf[fid] ? jf[fid][dow] || null : jor[dow]; };
-  return { jf, esc, jorDe, jor, tol: Number(prm.tolerancia ?? 10), trava: prm.trava === '1', inicio: prm.inicio || hojeManaus(), fechado: prm.fechado_ate || null, fecha: Math.max(0, Math.min(28, Number(prm.fecha_dia ?? 26) || 0)), fer: new Set(F.map(f => f.data)), livre: new Set(L.map(x => x.id)), banco: new Set(BH.map(x => x.id)) };
+  return { jf, esc, jorDe, jor, tol: Number(prm.tolerancia ?? 10), trava: prm.trava === '1', inicio: prm.inicio || hojeManaus(), fechado: prm.fechado_ate || null, fecha: Math.max(0, Math.min(28, Number(prm.fecha_dia ?? 26) || 0)), fer: new Set(F.map(f => f.data)), livre: new Set(L.map(x => x.id)), banco: new Set(BH.map(x => x.id)), adm: new Set(AD.map(x => x.id)) };
 }
 // monta os dias (de..ate) de cada pessoa com batidas, presença e conta
 async function pontoDias(DB, de, ate, fids) {
   const b = await pontoBase(DB), hoje = hojeManaus(), lim = ate < hoje ? ate : hoje;
   const filtro = fids ? ` and funcionario_id in (${fids.map(Number).join(',')})` : '';
   const [bats, pres] = await Promise.all([
-    all(DB, `select p.id, p.funcionario_id, p.data, p.hora, p.origem, p.obs, p.tipo_manual, p.anulado, p.anulado_obs, p.usuario_nome, (select 1 from ponto_foto f where f.ponto_id=p.id) foto from ponto p where p.data between ? and ?${filtro} order by p.hora`, de, ate),
+    all(DB, `select p.id, p.funcionario_id, p.data, p.hora, p.origem, p.obs, p.tipo_manual, p.extra_ok, p.anulado, p.anulado_obs, p.usuario_nome, (select 1 from ponto_foto f where f.ponto_id=p.id) foto from ponto p where p.data between ? and ?${filtro} order by p.hora`, de, ate),
     all(DB, `select funcionario_id, data, status, minutos, obs, auto from presenca where data between ? and ? and status is not null${filtro}`, de, ate)]);
   const porP = new Map(); for (const x of bats) { const k = x.funcionario_id + '|' + x.data; (porP.get(k) || porP.set(k, []).get(k)).push(x); }
   const prP = new Map(pres.map(x => [x.funcionario_id + '|' + x.data, x]));
@@ -305,10 +308,10 @@ async function pontoDias(DB, de, ate, fids) {
     const bs = porP.get(fid + '|' + d) || [], val = bs.filter(x => !x.anulado), pr = prP.get(fid + '|' + d) || null;
     const antes = d < b.inicio || d > lim;
     const c = antes ? { trabalhado: 0, previsto: 0, saldo: 0, atraso: 0, saiu_cedo: 0, aberto: false, incompleto: false, util: false }
-      : calcPonto(val.map(x => minTurno(x.hora, x.data)), b.livre.has(fid) ? null : b.jorDe(fid, dowDe(d), d), pr && pr.status, b.fer.has(d) && !b.esc[fid], b.tol, d === hoje, val.map(x => x.tipo_manual));
+      : calcPonto(val.map(x => minTurno(x.hora, x.data)), b.livre.has(fid) ? null : b.jorDe(fid, dowDe(d), d), pr && pr.status, b.fer.has(d) && !b.esc[fid], b.tol, d === hoje, val.map(x => x.tipo_manual), b.adm.has(fid) || b.banco.has(fid) || val.some(x => x.extra_ok));
     if (b.livre.has(fid)) c.saldo = 0; // livre: só conta as horas, não tem banco
     const TT = tiposDia(val.map(x => minTurno(x.hora, x.data)), b.livre.has(fid) ? null : b.jorDe(fid, dowDe(d), d), b.livre.has(fid), val.map(x => x.tipo_manual));
-    let i = 0; const batidas = bs.map(x => ({ id: x.id, hora: hhmm(minManaus(x.hora)), tipo: x.anulado ? 'anulada' : TT.tipos[i++], tipo_manual: x.tipo_manual || null, origem: x.origem, obs: x.obs, anulado: x.anulado, anulado_obs: x.anulado_obs, foto: !!x.foto, por: x.usuario_nome }));
+    let i = 0; const batidas = bs.map(x => ({ id: x.id, hora: hhmm(minManaus(x.hora)), tipo: x.anulado ? 'anulada' : TT.tipos[i++], tipo_manual: x.tipo_manual || null, origem: x.origem, obs: x.obs, extra_ok: !!x.extra_ok, anulado: x.anulado, anulado_obs: x.anulado_obs, foto: !!x.foto, por: x.usuario_nome }));
     return { data: d, dow: dowDe(d), livre: b.livre.has(fid), escala: !!b.esc[fid], feriado: b.fer.has(d), fora_periodo: antes, hoje: d === hoje, batidas, presenca: pr, ...c };
   } };
 }
@@ -1175,19 +1178,33 @@ const app = {
           const lim = f.ponto_livre || !j0 || !j0.entrada || b0.fer.has(hoje) ? null : tipo === 'Saída almoço' ? (j0.saida_almoco || j0.saida) : tipo === 'Saída' ? j0.saida : null;
           if (lim && (j0.escala ? nowMin < fimJ(j0) : agoraMin < hm(lim))) {
             const cod = String(body.codigo || '').trim();
-            const tem = await one(DB, 'select count(*) n from ponto_codigo where funcionario_id=? and data=? and usado_em is null', f.id, hoje);
+            const tem = await one(DB, "select count(*) n from ponto_codigo where funcionario_id=? and data=? and usado_em is null and coalesce(tipo,'')<>'extra'", f.id, hoje);
             if (!tem.n) return json(req, { erro: `${tipo} só a partir das ${lim}. Não dá pra bater antes sem o administrador liberar a saída antecipada.`, bloqueado: true, tipo, a_partir: lim }, 400);
             if (!cod) return json(req, { erro: `${tipo} antes das ${lim}: digite o código de saída antecipada.`, precisa_codigo: true, tipo, a_partir: lim }, 400);
-            const c = await one(DB, 'select * from ponto_codigo where funcionario_id=? and data=? and codigo_hash=? and usado_em is null', f.id, hoje, await codHash(f.id, hoje, cod));
+            const c = await one(DB, "select * from ponto_codigo where funcionario_id=? and data=? and codigo_hash=? and usado_em is null and coalesce(tipo,'')<>'extra'", f.id, hoje, await codHash(f.id, hoje, cod));
             if (!c) return json(req, { erro: 'Código errado, já usado ou não é de hoje', precisa_codigo: true, tipo, a_partir: lim }, 400);
             antecipada = c;
           } }
+        // 11/12: hora extra (produção) só conta com código. Se o administrador gerou um código de hora extra pra hoje, a saída depois do horário pede o código;
+        // sem código (ou "bater sem hora extra") a batida entra, mas o tempo depois do horário não conta. Sem código gerado, bate normal (e não conta).
+        let extraCod = null;
+        if ((tipo === 'Saída' || tipo === 'Saída extra') && jB && jB.entrada && jB.saida && !bB.fer.has(hoje) && !bB.adm.has(f.id) && !bB.banco.has(f.id) && nowMin > fimJ(jB) + bB.tol) {
+          const tem = await one(DB, "select count(*) n from ponto_codigo where funcionario_id=? and data=? and usado_em is null and tipo='extra'", f.id, hoje);
+          if (tem.n && !body.sem_extra) {
+            const cod = String(body.codigo || '').trim();
+            if (!cod) return json(req, { erro: 'Hora extra: digite o código de autorização.', precisa_codigo: true, extra: true, tipo }, 400);
+            const c = await one(DB, "select * from ponto_codigo where funcionario_id=? and data=? and codigo_hash=? and usado_em is null and tipo='extra'", f.id, hoje, await codHash(f.id, hoje, cod));
+            if (!c) return json(req, { erro: 'Código errado, já usado ou não é de hoje', precisa_codigo: true, extra: true, tipo }, 400);
+            extraCod = c;
+          } }
         const foto = typeof body.foto === 'string' && body.foto.startsWith('data:image/') && body.foto.length < 400000 ? body.foto : null;
         const vv = body.vivo && typeof body.vivo === 'object' ? 'vivo ' + Number(body.vivo.real).toFixed(2) + '/' + Number(body.vivo.live).toFixed(2) : null;
-        const obsB = [dist === null ? null : 'rosto (distância ' + dist.toFixed(2) + ')', vv, antecipada ? 'saída antecipada autorizada por ' + (antecipada.criado_por || '?') + (antecipada.motivo ? ': ' + antecipada.motivo : '') : null].filter(Boolean).join(' · ') || null;
-        const r = await DB.prepare("insert into ponto(funcionario_id, data, hora, origem, obs, usuario_nome) values(?,?,?,?,?,?)").bind(f.id, hoje, now, metodo, obsB, usuario.nome || usuario.login).run();
+        const obsB = [dist === null ? null : 'rosto (distância ' + dist.toFixed(2) + ')', vv, antecipada ? 'saída antecipada autorizada por ' + (antecipada.criado_por || '?') + (antecipada.motivo ? ': ' + antecipada.motivo : '') : null,
+          extraCod ? 'hora extra autorizada por ' + (extraCod.criado_por || '?') + (extraCod.motivo ? ': ' + extraCod.motivo : '') : null].filter(Boolean).join(' · ') || null;
+        const r = await DB.prepare("insert into ponto(funcionario_id, data, hora, origem, obs, usuario_nome, extra_ok) values(?,?,?,?,?,?,?)").bind(f.id, hoje, now, metodo, obsB, usuario.nome || usuario.login, extraCod ? 1 : null).run();
         const st = foto ? [DB.prepare('insert into ponto_foto(ponto_id, foto) values(?,?)').bind(r.meta.last_row_id, foto)] : [];
         if (antecipada) st.push(DB.prepare('update ponto_codigo set usado_em=?, ponto_id=? where id=?').bind(now, r.meta.last_row_id, antecipada.id));
+        if (extraCod) st.push(DB.prepare('update ponto_codigo set usado_em=?, ponto_id=? where id=?').bind(now, r.meta.last_row_id, extraCod.id));
         await assidPeloPonto(DB, hoje, hoje, f.id).catch(() => 0); // atraso de hoje na hora
         const pausou = [];
         if (TA.aberto && !ABRE.has(tipo)) { // saiu: pausa a etapa que estava rodando
@@ -1202,17 +1219,17 @@ const app = {
         if (st.length) await DB.batch(st);
         const b = await pontoBase(DB), j = b.jorDe(f.id, dowDe(hoje), hoje), m = minManaus(now);
         const atraso = ant.length === 0 && !f.ponto_livre && j && j.entrada && !b.fer.has(hoje) ? Math.max(0, Math.round(m - hm(j.entrada))) : 0;
-        return json(req, { ok: true, funcionario_id: f.id, nome: f.nome, tipo, hora: hhmm(m), atraso: atraso > b.tol ? atraso : 0, pausou, sem_foto: !foto, antecipada: !!antecipada });
+        return json(req, { ok: true, funcionario_id: f.id, nome: f.nome, tipo, hora: hhmm(m), atraso: atraso > b.tol ? atraso : 0, pausou, sem_foto: !foto, antecipada: !!antecipada, extra: !!extraCod });
       }
       if (p === '/api/ponto/codigo' && req.method === 'POST') { // código de saída antecipada: 6 números, só hoje, uso único
         const f = await one(DB, 'select * from funcionario where id=?', Number(body.funcionario_id)); if (!f) return json(req, { erro: 'Pessoa não encontrada' }, 400);
         if (!String(body.motivo || '').trim()) return json(req, { erro: 'Escreva o motivo da saída antecipada' }, 400);
         const hoje = hojeManaus(), n = new Uint32Array(1); crypto.getRandomValues(n); const cod = String(100000 + n[0] % 900000);
-        await DB.prepare('insert into ponto_codigo(funcionario_id, data, codigo_hash, motivo, criado_por) values(?,?,?,?,?)').bind(f.id, hoje, await codHash(f.id, hoje, cod), String(body.motivo).trim(), usuario.nome || usuario.login).run();
-        return json(req, { ok: true, codigo: cod, nome: f.nome, data: hoje });
+        await DB.prepare('insert into ponto_codigo(funcionario_id, data, codigo_hash, motivo, criado_por, tipo) values(?,?,?,?,?,?)').bind(f.id, hoje, await codHash(f.id, hoje, cod), String(body.motivo).trim(), usuario.nome || usuario.login, body.tipo === 'extra' ? 'extra' : null).run();
+        return json(req, { ok: true, codigo: cod, nome: f.nome, data: hoje, tipo: body.tipo === 'extra' ? 'extra' : null });
       }
       if (p === '/api/ponto/codigos') {
-        return json(req, await all(DB, `select c.id, c.funcionario_id, f.nome, c.motivo, c.criado_por, c.criado_em, c.usado_em from ponto_codigo c join funcionario f on f.id=c.funcionario_id where c.data=? order by c.id desc`, q('data') || hojeManaus()));
+        return json(req, await all(DB, `select c.id, c.funcionario_id, f.nome, c.motivo, c.criado_por, c.criado_em, c.usado_em, c.tipo from ponto_codigo c join funcionario f on f.id=c.funcionario_id where c.data=? order by c.id desc`, q('data') || hojeManaus()));
       }
       if (p === '/api/ponto/rostos') { // descritores pro tablet reconhecer
         const rs = await all(DB, 'select r.funcionario_id, r.descritor from ponto_rosto r join funcionario f on f.id=r.funcionario_id where f.ativo=1');
@@ -1332,6 +1349,13 @@ const app = {
         const dTurno = f.noturno && hm(h) < NOITE_ATE ? dIso(new Date(Date.parse(d + 'T12:00:00Z') - 864e5)) : d; // turno da noite: madrugada vai pro turno do dia anterior
         await DB.prepare("insert into ponto(funcionario_id, data, hora, origem, obs, usuario_nome) values(?,?,?,'ajuste',?,?)").bind(f.id, dTurno, utc, String(body.obs).trim(), usuario.nome || usuario.login).run();
         await assidPeloPonto(DB, dTurno, dTurno, f.id);
+        return json(req, { ok: true });
+      }
+      if ((m = p.match(/^\/api\/ponto\/(\d+)\/extra$/)) && req.method === 'POST') { // 11/12: admin autoriza (ou tira) a hora extra de uma batida depois (ex.: esqueceu o código)
+        const r = await one(DB, 'select * from ponto where id=?', Number(m[1])); if (!r || r.anulado) return json(req, { erro: 'Batida não encontrada' }, 400);
+        const ok = !!body.ok;
+        await DB.prepare('update ponto set extra_ok=?, obs=? where id=?').bind(ok ? 1 : null, [r.obs, ok ? 'hora extra autorizada por ' + (usuario.nome || usuario.login) : 'hora extra tirada por ' + (usuario.nome || usuario.login)].filter(Boolean).join(' · '), r.id).run();
+        await assidPeloPonto(DB, r.data, r.data, r.funcionario_id).catch(() => 0);
         return json(req, { ok: true });
       }
       if ((m = p.match(/^\/api\/ponto\/(\d+)\/tipo$/)) && req.method === 'POST') { // corrigir o tipo da batida (ex.: a "volta do almoço" era a saída)
