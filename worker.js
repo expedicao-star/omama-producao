@@ -1477,7 +1477,7 @@ const app = {
           const rot = await all(DB, 'select * from roteiro where item_id=? order by ordem', item.id);
           const mx = await one(DB, "select max(codigo) m from op where tipo='TESTE'");
           const codigo = Math.max(9000000, (mx && mx.m) || 0) + 1;
-          await DB.prepare("insert into op(codigo, item_id, qtd, previsao_inicio, estagio_id, tipo, obs) values(?,?,?,?,?,'TESTE',?)").bind(codigo, item.id, Number(body.qtd) || 1, agora().slice(0, 10), ESTAGIO_INICIAL, body.obs || 'OP de teste').run();
+          await DB.prepare("insert into op(codigo, item_id, qtd, previsao_inicio, estagio_id, tipo, obs) values(?,?,?,?,?,'TESTE',?)").bind(codigo, item.id, 1, agora().slice(0, 10), ESTAGIO_INICIAL, body.obs || 'OP de teste').run();
           const op = await one(DB, 'select id from op where codigo=?', codigo);
           await DB.batch([...rot.map(r => DB.prepare('insert into op_operacao(op_id, ordem, operacao_tipo_id, tempo_unit_min) values(?,?,?,?)').bind(op.id, r.ordem, r.operacao_tipo_id, r.tempo_min)),
             evento(DB, op.id, `OP de TESTE criada: ${item.nome}. Não baixa bloco, não entra no P.A. e fica fora do Sensio e dos números.`)]);
@@ -1485,6 +1485,7 @@ const app = {
         }
         const item = await one(DB, 'select * from item where id=?', body.item_id);
         if (!item || !(body.qtd > 0)) return json(req, { erro: 'Escolha o item e a quantidade' }, 400);
+        if (Number(body.qtd) !== 1) return json(req, { erro: 'Uma peça por OP. Para mais peças, crie várias OPs de 1.' }, 400); // 11/12/2026: regra do Emanuel
         const rot = await all(DB, 'select * from roteiro where item_id=? order by ordem', item.id);
         const comps = await all(DB, `select c.insumo_id, c.qtd, i.nome,
             coalesce((select sum(qtd) from estoque_mov where item_id=c.insumo_id and deposito_id=?),0) saldo
