@@ -638,15 +638,18 @@ async function tInsumos(){
   const falta=l.filter(i=>i.ativo&&i.estoque_min!=null&&i.saldo<=i.estoque_min);
   const desenha=()=>{ const s=$('#xb').value.toLowerCase(); const v=l.filter(i=>(i.codigo+' '+i.nome+' '+(i.local||'')).toLowerCase().includes(s));
     $('#xl').className='card'; $('#xl').innerHTML=(l.length?`${falta.length?`<p class="bad" style="margin-top:0"><b>⚠ ${falta.length} insumo(s) no mínimo ou abaixo:</b> ${falta.map(i=>esc(i.nome)).join(', ')}</p>`:''}
-      <table><tr><th>Insumo</th><th class="n">Tem</th><th class="n">Mínimo</th><th class="n">Uso 30 dias</th><th></th><th></th></tr>
+      ${innerWidth<700?v.map(i=>{const [c,t]=st(i); return `<div style="padding:10px 0;border-bottom:1px solid var(--line);${i.ativo?'':'opacity:.5'}"><div class="row" style="justify-content:space-between;flex-wrap:nowrap;gap:10px"><div style="min-width:0"><span class="link" data-ed="${i.id}" style="font-weight:800">${esc(i.nome)}</span><div class="mut" style="font-size:12px">${i.codigo}${i.local?' · 📍 '+esc(i.local):''}</div></div>
+        <div style="text-align:right;white-space:nowrap"><div style="font-size:20px;font-weight:900;line-height:1.1">${fmt(i.saldo,2)} <span style="font-size:12px;font-weight:600">${esc(i.unidade||'')}</span></div><div class="${c}" style="font-size:12px;font-weight:700">${t}</div></div></div>
+        <div class="row" style="gap:6px;margin-top:8px;flex-wrap:nowrap"><button class="btn sm" data-rp="${i.id}" style="flex:1;padding:10px">Lançar</button><button class="btn sec sm" data-m="acerto" data-i="${i.id}">Acertar</button><button class="btn sec sm" data-h="${i.id}">☰</button></div></div>`}).join(''):`<table><tr><th>Insumo</th><th class="n">Tem</th><th class="n">Mínimo</th><th class="n">Uso 30 dias</th><th></th><th></th></tr>
       ${v.map(i=>{const [c,t]=st(i); return `<tr style="${i.ativo?'':'opacity:.5'}"><td><span class="link" data-ed="${i.id}">${esc(i.nome)}</span><br><span class="mut" style="font-size:12px">${i.codigo}${i.local?' · 📍 '+esc(i.local):''}${+i.preco>0?' · '+brl2(i.preco)+'/'+esc(i.unidade||'un'):''}${i.ultimo_uso?' · último uso '+brHora(i.ultimo_uso):''}</span></td>
         <td class="n"><b>${fmt(i.saldo,2)}</b> ${esc(i.unidade||'')}</td><td class="n">${i.estoque_min!=null?fmt(i.estoque_min,2):'–'}</td><td class="n">${i.uso_30d?fmt(i.uso_30d,2):'–'}</td><td class="${c}"><b>${t}</b></td>
-        <td class="n" style="white-space:nowrap"><button class="btn sm" data-m="entrada" data-i="${i.id}">+ Entrada</button> <button class="btn mid sm" data-m="saida" data-i="${i.id}">− Uso</button> <button class="btn sec sm" data-m="acerto" data-i="${i.id}">Acertar</button> <button class="btn sec sm" data-h="${i.id}">☰</button> <button class="btn sec sm" data-qr="${i.id}" title="Imprimir a etiqueta QR deste insumo">QR</button></td></tr>`}).join('')}</table>`
+        <td class="n" style="white-space:nowrap"><button class="btn sm" data-m="entrada" data-i="${i.id}">+ Entrada</button> <button class="btn mid sm" data-m="saida" data-i="${i.id}">− Uso</button> <button class="btn sec sm" data-m="acerto" data-i="${i.id}">Acertar</button> <button class="btn sec sm" data-h="${i.id}">☰</button> <button class="btn sec sm" data-qr="${i.id}" title="Imprimir a etiqueta QR deste insumo">QR</button></td></tr>`}).join('')}</table>`}`
       :'<div class="vazio">Nenhum insumo cadastrado ainda. Clique em "+ Novo insumo" (ex.: Lixa 120, Verniz, Cola).</div>');
     $('#xl').querySelectorAll('[data-ed]').forEach(b=>b.onclick=()=>editarInsumo(l.find(i=>i.id==b.dataset.ed)));
     $('#xl').querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>movInsumo(l.find(i=>i.id==b.dataset.i),b.dataset.m));
     $('#xl').querySelectorAll('[data-h]').forEach(b=>b.onclick=()=>histInsumo(+b.dataset.h));
-    $('#xl').querySelectorAll('[data-qr]').forEach(b=>b.onclick=()=>etqInsumos(l.filter(i=>i.id==b.dataset.qr))); };
+    $('#xl').querySelectorAll('[data-qr]').forEach(b=>b.onclick=()=>etqInsumos(l.filter(i=>i.id==b.dataset.qr)));
+    $('#xl').querySelectorAll('[data-rp]').forEach(b=>b.onclick=()=>rapidoInsumo(+b.dataset.rp)); };
   $('#xb').oninput=desenha; $('#xn').onclick=()=>editarInsumo({}); $('#xh').onclick=()=>histInsumo(0);
   $('#xq').onclick=()=>{ const at=l.filter(i=>i.ativo); if(!at.length) return toast('Cadastre um insumo primeiro',1); etqInsumos(at); }; desenha();
 }
