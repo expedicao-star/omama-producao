@@ -1363,22 +1363,31 @@ const rapidoInsumo=tenta(async id=>{
   $('#rok').onclick=tenta(async()=>{ const r=await api('/api/insumos/mov',{item_id:x.id,tipo,qtd:$('#rq').value,setor:tipo==='saida'?$('#rs').value:undefined,obs:$('#ro').value});
     toast(`✓ ${tipo==='saida'?'Saída':'Entrada'} registrada · agora tem ${fmt(r.saldo,2)} ${x.unidade||''}`); modal(''); if(S.tab==='ins') tInsumos(); });
 });
-// etiquetas: 3 colunas × 7 linhas por A4 (70 × 42 mm), QR + nome + código + prateleira
-const etqInsumos=tenta(async L=>{
-  const et=L.map(i=>`<div class="et"><div class="qr" data-q="${esc(linkInsumo(i))}"></div><div class="tx"><div class="om">OMAMA · INSUMO</div><div class="n">${esc(i.nome)}</div><div class="c">${esc(i.codigo)}${i.unidade?' · '+esc(i.unidade):''}</div>${i.local?`<div class="c">📍 ${esc(i.local)}</div>`:''}<div class="d">Aponte a câmera pra lançar</div></div></div>`);
-  const pags=[]; for(let k=0;k<et.length;k+=21) pags.push(et.slice(k,k+21));
-  const css=`@page{size:A4;margin:0}body{margin:0;font-family:Helvetica,Arial,sans-serif}.pg{width:210mm;height:297mm;display:grid;grid-template-columns:repeat(3,70mm);grid-auto-rows:42mm;padding:1.5mm 0;box-sizing:border-box;page-break-after:always}
-    .et{display:flex;align-items:center;gap:2.5mm;padding:2mm 3mm;box-sizing:border-box;border:.2mm dashed #ccc;overflow:hidden}.qr{width:30mm;height:30mm;flex:none}.qr svg{width:30mm;height:30mm;display:block}
-    .tx{line-height:1.1;min-width:0}.om{font-weight:900;font-size:6pt;color:#9F67F9;letter-spacing:.06em}.n{font-size:11pt;font-weight:900;margin-top:.8mm;overflow-wrap:anywhere}.c{font-size:7.5pt;color:#444;margin-top:.6mm}.d{font-size:5.5pt;color:#888;margin-top:1mm}`;
-  const doc=`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Etiquetas de insumos</title><style>${css}</style></head><body>${pags.map(x=>`<div class="pg">${x.join('')}</div>`).join('')}</body></html>`;
-  const old=document.getElementById('etqFrame'); if(old) old.remove();
-  const fr=document.createElement('iframe'); fr.id='etqFrame'; fr.style.cssText='position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
-  document.body.appendChild(fr); const d=fr.contentDocument; d.open(); d.write(doc); d.close();
-  const s=d.createElement('script'); s.src='https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js';
-  await new Promise((ok,er)=>{ s.onload=ok; s.onerror=()=>er(new Error('Não carregou o gerador de QR (sem internet?)')); d.head.appendChild(s); });
-  const Q=fr.contentWindow.qrcode; d.querySelectorAll('[data-q]').forEach(x=>{ const q=Q(0,'M'); q.addData(x.dataset.q); q.make(); x.innerHTML=q.createSvgTag({cellSize:4,margin:0,scalable:true}); });
-  await new Promise(z=>setTimeout(z,300)); fr.contentWindow.focus(); fr.contentWindow.print();
-});
+// etiquetas na Pimaco A4255 (A4 de 27, 3×9, mesma grade da etiqueta de envio): QR + nome + código + prateleira
+const etqInsumos=L=>{
+  modal(`<h2 style="margin-top:0">Etiquetas QR · ${L.length} insumo${L.length>1?'s':''}</h2>
+    <div class="row"><div><div class="mut">Começar na posição da folha</div><input id="iqi" type="number" min="1" max="27" value="1" style="width:120px;font-size:18px"></div></div>
+    <p class="mut" style="font-size:12px">Folha Pimaco A4255 (27 por folha). Se a folha já foi usada, coloque a posição da primeira etiqueta livre (contando da esquerda pra direita, de cima pra baixo). Imprima em tamanho real (100%).</p>
+    <div class="row"><button class="btn" id="iqok">Imprimir</button><button class="btn sec" id="mx">Cancelar</button></div>`);
+  $('#mx').onclick=()=>modal('');
+  $('#iqok').onclick=tenta(async()=>{ $('#iqok').disabled=true; const st=Math.min(27,Math.max(1,parseInt($('#iqi').value)||1))-1;
+    const xs=[38.8,105,171.1], ys=[24.7,55.7,86.8,117.8,148.8,179.6,210.6,241.7,272.7];
+    const pags=[]; let cur=[], pos=st;
+    for(const i of L){ const j=pos%27; if(pos>st&&j===0&&cur.length){ pags.push(cur); cur=[]; }
+      cur.push(`<div class="et" style="left:${xs[j%3]-30.5}mm;top:${ys[Math.floor(j/3)]-13}mm"><div class="qr" data-q="${esc(linkInsumo(i))}"></div><div class="tx"><div class="om">OMAMA · INSUMO</div><div class="n">${esc(i.nome)}</div><div class="c">${esc(i.codigo)}${i.unidade?' · '+esc(i.unidade):''}</div>${i.local?`<div class="c">📍 ${esc(i.local)}</div>`:''}</div></div>`); pos++; }
+    pags.push(cur);
+    const css=`@page{size:A4;margin:0}html,body{margin:0;font-family:Helvetica,Arial,sans-serif;color:#2b1f33}.pg{position:relative;width:210mm;height:297mm;overflow:hidden;page-break-after:always}.pg:last-child{page-break-after:auto}
+      .et{position:absolute;width:61mm;height:26mm;display:flex;align-items:center;gap:2.5mm;box-sizing:border-box;padding:0 1mm}.qr{width:24mm;height:24mm;flex:none}.qr svg{width:24mm;height:24mm;display:block}
+      .tx{line-height:1.08;min-width:0}.om{font-weight:900;font-size:5.5pt;color:#9F67F9;letter-spacing:.08em}.n{font-size:10pt;font-weight:900;margin-top:.6mm;overflow-wrap:anywhere}.c{font-size:7pt;color:#555;margin-top:.5mm}`;
+    const doc=`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Etiquetas de insumos</title><style>${css}</style></head><body>${pags.map(x=>`<div class="pg">${x.join('')}</div>`).join('')}</body></html>`;
+    const old=document.getElementById('etqFrame'); if(old) old.remove();
+    const fr=document.createElement('iframe'); fr.id='etqFrame'; fr.style.cssText='position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
+    document.body.appendChild(fr); const d=fr.contentDocument; d.open(); d.write(doc); d.close();
+    const s=d.createElement('script'); s.src='https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js';
+    await new Promise((ok,er)=>{ s.onload=ok; s.onerror=()=>er(new Error('Não carregou o gerador de QR (sem internet?)')); d.head.appendChild(s); });
+    const Q=fr.contentWindow.qrcode; d.querySelectorAll('[data-q]').forEach(x=>{ const q=Q(0,'M'); q.addData(x.dataset.q); q.make(); x.innerHTML=q.createSvgTag({cellSize:4,margin:0,scalable:true}); });
+    modal(''); await new Promise(z=>setTimeout(z,300)); fr.contentWindow.focus(); fr.contentWindow.print(); });
+};
 const histInsumo=tenta(async id=>{ const l=await api('/api/insumos/movs'+(id?'?item_id='+id:''));
   modal(`<div class="row" style="justify-content:space-between"><h2 style="margin:0">Histórico de insumos</h2><button class="btn sec sm" id="mx">Fechar</button></div>
     <div class="card" style="max-height:65vh;overflow:auto;margin-top:8px">${l.length?`<table><tr><th>Quando</th><th>Insumo</th><th class="n">Qtd</th><th>O quê</th><th>Quem</th></tr>${l.map(m=>`<tr><td class="mut">${brHora(m.data)}</td><td>${esc(m.nome)}</td><td class="n ${m.qtd<0?'bad':'ok'}">${m.qtd>0?'+':''}${fmt(m.qtd,2)} ${esc(m.unidade||'')}</td><td>${esc(m.motivo||'')}</td><td class="mut">${esc(m.usuario_nome||'—')}</td></tr>`).join('')}</table>`:'<div class="vazio">Nada ainda.</div>'}</div>`);
