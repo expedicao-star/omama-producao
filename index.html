@@ -624,7 +624,7 @@ const abrirItem = tenta(async id=>{
 // ===== insumos (lixa, verniz, cola…) – depósito Insumos
 async function tInsumos(){
   app.innerHTML=`<div class="row"><input id="xb" placeholder="Buscar insumo ou prateleira" style="flex:1;min-width:160px"><button class="btn" id="xn">+ Novo insumo</button><button class="btn sec" id="xq">Etiquetas QR</button><button class="btn sec" id="xh">Histórico</button></div><div id="xk"></div><br><div id="xl" class="card vazio">Carregando…</div>`;
-  const l=await api('/api/insumos');
+  const l=(await api('/api/insumos')).sort((a,b)=>(b.ativo-a.ativo)||a.nome.localeCompare(b.nome,'pt',{numeric:true})); // grão 40 antes de 120
   { // 11/12/2026: painel do almoxarifado
     const at=l.filter(i=>i.ativo), val=at.reduce((s,i)=>s+Math.max(0,i.saldo)*(+i.preco||0),0), semP=at.filter(i=>!(+i.preco>0)).length, uso=at.reduce((s,i)=>s+(+i.uso_30d||0)*(+i.preco||0),0);
     const nm=at.filter(i=>i.estoque_min!=null&&i.saldo<=i.estoque_min).length, top=[...at].filter(i=>i.uso_30d>0).sort((a,b)=>b.uso_30d*(+b.preco||0)-a.uso_30d*(+a.preco||0))[0];
