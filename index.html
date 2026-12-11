@@ -630,16 +630,16 @@ async function tInsumos(){
     const nm=at.filter(i=>i.estoque_min!=null&&i.saldo<=i.estoque_min).length, top=[...at].filter(i=>i.uso_30d>0).sort((a,b)=>b.uso_30d*(+b.preco||0)-a.uso_30d*(+a.preco||0))[0];
     const cx=(t,v,s,c)=>`<div class="card" style="padding:10px 14px;margin:0"><div class="mut" style="font-size:12px">${t}</div><div style="font-size:24px;font-weight:800;line-height:1.2${c?';color:'+c:''}">${v}</div><div class="mut" style="font-size:12px">${s}</div></div>`;
     if(l.length) $('#xk').innerHTML=`<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-top:10px">
-      ${cx('Valor em estoque','R$ '+brl2(val),semP?semP+' insumo(s) sem custo: não entram na conta':'quantidade × custo de cada insumo')}
+      ${cx('Valor em estoque',brl2(val),semP?semP+' insumo(s) sem custo: não entram na conta':'quantidade × custo de cada insumo')}
       ${cx('Pra comprar',nm,'no mínimo ou abaixo',nm?'#d33a3a':null)}
-      ${cx('Gasto em 30 dias','R$ '+brl2(uso),'o que saiu como uso × custo')}
+      ${cx('Gasto em 30 dias',brl2(uso),'o que saiu como uso × custo')}
       ${cx('Mais usado',top?esc(top.nome):'–',top?fmt(top.uso_30d,2)+' '+esc(top.unidade||'')+' em 30 dias':'nada usado ainda')}</div>`; }
   const st=i=>!i.ativo?['mut','inativo']:i.estoque_min!=null&&i.saldo<=i.estoque_min?['bad','comprar']:['ok','ok'];
   const falta=l.filter(i=>i.ativo&&i.estoque_min!=null&&i.saldo<=i.estoque_min);
   const desenha=()=>{ const s=$('#xb').value.toLowerCase(); const v=l.filter(i=>(i.codigo+' '+i.nome+' '+(i.local||'')).toLowerCase().includes(s));
     $('#xl').className='card'; $('#xl').innerHTML=(l.length?`${falta.length?`<p class="bad" style="margin-top:0"><b>⚠ ${falta.length} insumo(s) no mínimo ou abaixo:</b> ${falta.map(i=>esc(i.nome)).join(', ')}</p>`:''}
       <table><tr><th>Insumo</th><th class="n">Tem</th><th class="n">Mínimo</th><th class="n">Uso 30 dias</th><th></th><th></th></tr>
-      ${v.map(i=>{const [c,t]=st(i); return `<tr style="${i.ativo?'':'opacity:.5'}"><td><span class="link" data-ed="${i.id}">${esc(i.nome)}</span><br><span class="mut" style="font-size:12px">${i.codigo}${i.local?' · 📍 '+esc(i.local):''}${+i.preco>0?' · R$ '+brl2(i.preco)+'/'+esc(i.unidade||'un'):''}${i.ultimo_uso?' · último uso '+brHora(i.ultimo_uso):''}</span></td>
+      ${v.map(i=>{const [c,t]=st(i); return `<tr style="${i.ativo?'':'opacity:.5'}"><td><span class="link" data-ed="${i.id}">${esc(i.nome)}</span><br><span class="mut" style="font-size:12px">${i.codigo}${i.local?' · 📍 '+esc(i.local):''}${+i.preco>0?' · '+brl2(i.preco)+'/'+esc(i.unidade||'un'):''}${i.ultimo_uso?' · último uso '+brHora(i.ultimo_uso):''}</span></td>
         <td class="n"><b>${fmt(i.saldo,2)}</b> ${esc(i.unidade||'')}</td><td class="n">${i.estoque_min!=null?fmt(i.estoque_min,2):'–'}</td><td class="n">${i.uso_30d?fmt(i.uso_30d,2):'–'}</td><td class="${c}"><b>${t}</b></td>
         <td class="n" style="white-space:nowrap"><button class="btn sm" data-m="entrada" data-i="${i.id}">+ Entrada</button> <button class="btn mid sm" data-m="saida" data-i="${i.id}">− Uso</button> <button class="btn sec sm" data-m="acerto" data-i="${i.id}">Acertar</button> <button class="btn sec sm" data-h="${i.id}">☰</button> <button class="btn sec sm" data-qr="${i.id}" title="Imprimir a etiqueta QR deste insumo">QR</button></td></tr>`}).join('')}</table>`
       :'<div class="vazio">Nenhum insumo cadastrado ainda. Clique em "+ Novo insumo" (ex.: Lixa 120, Verniz, Cola).</div>');
