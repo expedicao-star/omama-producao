@@ -967,8 +967,9 @@ const app = {
       }
       basePronta = true;
     }
-    if (!rtPadraoFeito) { rtPadraoFeito = true; await rtPadrao(DB); }
-    if (Date.now() - ultPadraoVivo > 10 * 60e3) { ultPadraoVivo = Date.now(); await padraoVivo(DB); }
+    // 11/12/2026: os recálculos de padrão rodam depois da resposta (não seguram o acesso de quem está usando)
+    if (!rtPadraoFeito) { rtPadraoFeito = true; const pr = rtPadrao(DB); if (ctx) ctx.waitUntil(pr); else await pr; }
+    if (Date.now() - ultPadraoVivo > 10 * 60e3) { ultPadraoVivo = Date.now(); const pr = padraoVivo(DB); if (ctx) ctx.waitUntil(pr); else await pr; }
     try {
       await autoPausa(DB).catch(e => console.log('autoPausa', e && e.message));
       // ---------- usuários
