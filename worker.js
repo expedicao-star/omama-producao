@@ -264,7 +264,8 @@ const ABONA = ['atestado', 'folga', 'falta_justificada'];
 // conta de um dia: bat = minutos do dia (Manaus) das batidas válidas, em ordem
 function calcPonto(bat, jor, status, feriado, tol, ehHoje, forc) {
   const T = tiposDia(bat, jor, false, forc), semAlmoco = !!(forc && forc.includes('Saída sem almoço')); let trab = 0, ab = null, semSaidaAlm = false;
-  bat.forEach((m, i) => { const t = T.tipos[i];
+  const ini = jor && jor.entrada && !feriado ? hm(jor.entrada) : null; // 11/12 (Emanuel): chegar antes do horário não é hora extra — a entrada antes da hora conta a partir da hora da jornada
+  bat.forEach((m0, i) => { const t = T.tipos[i], m = i === 0 && t === 'Entrada' && ini !== null && m0 < ini ? ini : m0;
     if (ABRE.has(t)) { if (ab !== null && t === 'Volta almoço') { semSaidaAlm = true; const sa = hm(jor.saida_almoco); if (sa > ab) trab += Math.min(sa, m) - ab; } ab = m; } // esqueceu a saída do almoço: conta como saiu na hora do almoço
     else if (ab !== null) { trab += m - ab;
       if (!semAlmoco && jor && jor.saida_almoco && jor.volta_almoco && T.tipos[i] === 'Saída' && !T.tipos.some(x => x === 'Saída almoço' || x === 'Volta almoço')) { // não bateu nada no almoço: desconta o almoço da jornada
