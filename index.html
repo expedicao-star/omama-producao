@@ -1455,10 +1455,13 @@ async function tEstoque(){
 }
 // ===== estoque P.A. Manaus × São Paulo e envios entre depósitos
 async function estoquePA(){
-  const l=await api('/api/estoque?visao=pa'), tm=l.reduce((a,i)=>a+i.manaus,0), ts=l.reduce((a,i)=>a+i.sp,0);
+  const l=await api('/api/estoque?visao=pa'), tm=l.reduce((a,i)=>a+i.manaus,0), ts=l.reduce((a,i)=>a+i.sp,0), tc=c=>l.reduce((a,i)=>a+((i.classes||{})[c]||0),0), tsc=l.reduce((a,i)=>a+(i.sem_classe||0),0);
+  const cz=v=>v?fmt(v,0):'<span class="mut">–</span>';
   $('#el').innerHTML=`<p class="mut" style="margin-top:0">A peça é uma só; a coluna diz onde ela está. Total: <b>${fmt(tm,0)}</b> em Manaus · <b>${fmt(ts,0)}</b> em São Paulo.</p>
-    <table><tr><th>Código</th><th>Peça</th><th class="n">P.A. Manaus</th><th class="n">P.A. São Paulo</th><th class="n">Total</th></tr>
-    ${l.map(i=>`<tr><td>${esc(i.codigo)}</td><td>${esc(i.nome)}</td><td class="n ${i.manaus<0?'bad':''}">${i.manaus?fmt(i.manaus,0):'–'}</td><td class="n ${i.sp<0?'bad':''}">${i.sp?fmt(i.sp,0):'–'}</td><td class="n"><b>${fmt(i.manaus+i.sp,0)}</b></td></tr>`).join('')}</table>`;
+    <table><tr><th>Código</th><th>Peça</th>${['A','B','C','D'].map(c=>`<th class="n">${c}</th>`).join('')}<th class="n" title="Peças do P.A. Manaus sem classe (sem CQ nem inventário por classe)">Sem classe</th><th class="n">P.A. Manaus</th><th class="n">P.A. São Paulo</th><th class="n">Total</th></tr>
+    ${l.map(i=>`<tr><td>${esc(i.codigo)}</td><td>${esc(i.nome)}</td>${['A','B','C','D'].map(c=>`<td class="n">${cz((i.classes||{})[c])}</td>`).join('')}<td class="n mut">${i.sem_classe||''}</td><td class="n ${i.manaus<0?'bad':''}">${i.manaus?fmt(i.manaus,0):'–'}</td><td class="n ${i.sp<0?'bad':''}">${i.sp?fmt(i.sp,0):'–'}</td><td class="n"><b>${fmt(i.manaus+i.sp,0)}</b></td></tr>`).join('')}
+    <tr style="font-weight:800;border-top:2px solid var(--line)"><td></td><td>Total geral (${l.length} itens)</td>${['A','B','C','D'].map(c=>`<td class="n">${fmt(tc(c),0)}</td>`).join('')}<td class="n mut">${fmt(tsc,0)}</td><td class="n">${fmt(tm,0)}</td><td class="n">${fmt(ts,0)}</td><td class="n">${fmt(tm+ts,0)}</td></tr></table>
+    <p class="mut" style="font-size:12px">A/B/C/D = classe das peças do P.A. Manaus: vem do inventário por classe (bancos, 12/12) e do Controle de qualidade das peças que entraram depois. "Sem classe" = peça que nunca foi classificada.</p>`;
 }
 const enviarDeposito = tenta(async(de0,para0)=>{
   const deps=B.depositos; let de=de0||1, para=para0||3; const sel={};
