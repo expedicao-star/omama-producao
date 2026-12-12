@@ -932,8 +932,35 @@ async function envioPublico(env, token, danfe, url) {
       ${itens.length ? `<div class="k">${naCaixa ? 'Pedido completo' : 'Peças'}</div><ul style="padding-left:18px;margin:6px 0 0">${itens.map(i => `<li>${i.qtd} × ${escH(i.descricao)}</li>`).join('')}</ul>` : ''}</div>
     `);
 }
+// 12/12/2026: cópia de teste do Cerne (pedido do Mark). O Cerne exporta as tabelas (só admin) e o cerne-teste (env.TESTE='1') carrega.
+// Ficam de fora: sessões de login, fotos (rosto, batidas, pedidos), anexos do financeiro e áudios da voz do ponto.
+const CLONE_FORA = ['sessao', 'ponto_rosto', 'ponto_foto', 'ponto_voz', 'foto', 'fin_anexo'];
+async function cloneCarga(req, env) {
+  const DB = env.DB;
+  if (await DB.prepare("select 1 x from sqlite_master where name='clone_fim'").first()) return json(req, { erro: 'A carga da cópia já foi feita' }, 403);
+  const b = await req.json().catch(() => ({}));
+  if (b.esquema) { // apaga o que tiver na cópia e cria as tabelas iguais às do Cerne
+    const ts = (await DB.prepare("select name from sqlite_master where type='table' and name not like 'sqlite_%' and name not like '_cf_%'").all()).results;
+    for (const x of ts) await DB.prepare(`drop table if exists "${x.name}"`).run();
+    for (const o of b.esquema.filter(o => o.type === 'table')) await DB.prepare(o.sql).run();
+    for (const o of b.esquema.filter(o => o.type !== 'table')) await DB.prepare(o.sql).run().catch(() => {});
+    return json(req, { ok: true });
+  }
+  if (b.t && Array.isArray(b.rows)) {
+    if (!b.rows.length) return json(req, { ok: true, n: 0 });
+    const cols = Object.keys(b.rows[0]), sql = `insert into "${b.t}" (${cols.map(c => `"${c}"`).join(',')}) values (${cols.map(() => '?').join(',')})`;
+    await DB.batch(b.rows.map(r => DB.prepare(sql).bind(...cols.map(c => r[c] === undefined ? null : r[c]))));
+    return json(req, { ok: true, n: b.rows.length });
+  }
+  if (b.fim) { // desliga o que manda coisa pra fora e fecha a carga
+    await DB.prepare("update cfg set v='' where k='drive_url'").run().catch(() => {});
+    await DB.batch([DB.prepare('create table clone_fim (em text)'), DB.prepare("insert into clone_fim values (datetime('now'))")]);
+    return json(req, { ok: true });
+  }
+  return json(req, { erro: 'nada pra fazer' }, 400);
+}
 const app = {
-  async scheduled(ev, env, ctx) { ctx.waitUntil(finSyncSensio(env.DB, env, 20).catch(e => console.log('fin sync sensio: ' + (e && e.message)))); ctx.waitUntil(driveFotos(env.DB, null, 10).catch(e => console.log('drive fotos: ' + (e && e.message)))); },
+  async scheduled(ev, env, ctx) { if (env.TESTE === '1') return; ctx.waitUntil(finSyncSensio(env.DB, env, 20).catch(e => console.log('fin sync sensio: ' + (e && e.message)))); ctx.waitUntil(driveFotos(env.DB, null, 10).catch(e => console.log('drive fotos: ' + (e && e.message)))); },
   async fetch(req, env, ctx) {
     if (req.method === 'OPTIONS') return new Response(null, { headers: cors(req) });
     const url = new URL(req.url), p = url.pathname, q = (k) => url.searchParams.get(k);
@@ -941,6 +968,7 @@ const app = {
     if (p.startsWith('/.well-known/')) return new Response('não existe', { status: 404 });
     if (p.startsWith('/mcp/')) return p === '/mcp/' + env.CODIGO ? mcp(req, env) : new Response('não autorizado', { status: 401 });
     { const me = p.match(/^\/e\/([A-Za-z0-9]{10,24})(\/danfe)?$/); if (me && req.method === 'GET') return envioPublico(env, me[1], !!me[2], url).catch(err => new Response('erro: ' + err.message, { status: 500 })); }
+    if (p === '/api/admin/clone/carga' && req.method === 'POST' && env.TESTE === '1') return cloneCarga(req, env).catch(e => json(req, { erro: e.message }, 500));
     if (['/api/auth/estado', '/api/auth/primeiro', '/api/auth/login'].includes(p)) return rotasAbertas(req, env, p);
     // acesso: login do usuário (X-Token / ?t=) ou o código interno do sistema (v.8, conector do Claude)
     const cod = req.headers.get('X-Codigo') || q('c') || '', tok = req.headers.get('X-Token') || q('t') || '';
@@ -976,6 +1004,17 @@ const app = {
     if (Date.now() - ultPadraoVivo > 10 * 60e3) { ultPadraoVivo = Date.now(); const pr = padraoVivo(DB); if (ctx) ctx.waitUntil(pr); else await pr; }
     try {
       await autoPausa(DB).catch(e => console.log('autoPausa', e && e.message));
+      // ---------- cópia de teste (12/12/2026): o admin exporta as tabelas do Cerne pra carregar no cerne-teste
+      if (p === '/api/admin/clone/esquema' && usuario.admin) {
+        const objs = (await env.DB.prepare("select type, name, tbl_name, sql from sqlite_master where sql is not null and name not like 'sqlite_%' and name not like '_cf_%' order by type='table' desc, rowid").all()).results.filter(o => !CLONE_FORA.includes(o.tbl_name));
+        const tabs = []; for (const o of objs.filter(o => o.type === 'table')) tabs.push({ t: o.name, n: (await env.DB.prepare(`select count(*) n from "${o.name}"`).first()).n });
+        return json(req, { esquema: objs, tabelas: tabs, fora: CLONE_FORA });
+      }
+      if (p === '/api/admin/clone/dados' && usuario.admin) {
+        const t = q('t') || '', off = Math.max(0, parseInt(q('off')) || 0), lim = Math.min(500, Math.max(1, parseInt(q('lim')) || 200));
+        if (CLONE_FORA.includes(t) || !(await env.DB.prepare("select 1 x from sqlite_master where type='table' and name=?").bind(t).first())) return json(req, { erro: 'Tabela não pode ser copiada' }, 400);
+        return json(req, { rows: (await env.DB.prepare(`select * from "${t}" order by rowid limit ? offset ?`).bind(lim, off).all()).results });
+      }
       // ---------- usuários
       if (p === '/api/eu') return json(req, usuario);
       if (p === '/api/auth/sair' && req.method === 'POST') {
