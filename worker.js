@@ -264,18 +264,26 @@ const fimJ = j => hm(j.saida) + (hm(j.saida) <= hm(j.entrada) ? 1440 : 0); // sa
 const jornadaMin = j => j && j.entrada && j.saida ? fimJ(j) - hm(j.entrada) - (j.saida_almoco && j.volta_almoco ? hm(j.volta_almoco) - hm(j.saida_almoco) : 0) : 0;
 const ABONA = ['atestado', 'folga', 'falta_justificada'];
 // conta de um dia: bat = minutos do dia (Manaus) das batidas válidas, em ordem
-function calcPonto(bat, jor, status, feriado, tol, ehHoje, forc, extraOk = true) {
+function calcPonto(bat, jor, status, feriado, tol, ehHoje, forc, extraOk = true, almFixo = false) {
   const T = tiposDia(bat, jor, false, forc), semAlmoco = !!(forc && forc.includes('Saída sem almoço')); let trab = 0, ab = null, semSaidaAlm = false;
   const ini = jor && jor.entrada && !feriado ? hm(jor.entrada) : null; // 11/12 (Emanuel): chegar antes do horário não é hora extra — a entrada antes da hora conta a partir da hora da jornada
   const teto = !extraOk && ini !== null && jor.saida ? fimJ(jor) : null; // 11/12: hora extra sem autorização não conta — depois do fim da jornada nada soma
-  bat.forEach((m0, i) => { const t = T.tipos[i], m1 = i === 0 && t === 'Entrada' && ini !== null && m0 < ini ? ini : m0, m = teto !== null ? Math.min(m1, teto) : m1;
+  let abertoF = null;
+  if (almFixo && bat.length) { // 14/12 (Emanuel): ADM não bate almoço — vale da 1ª à última batida, menos 1h fixa de almoço (janela da jornada ou 11:00–12:00, inclusive sábado); batida solta no meio é ignorada
+    const n0 = new Date(Date.now() - 4 * 3600e3), nm = n0.getUTCHours() * 60 + n0.getUTCMinutes();
+    const ent = ini !== null && bat[0] < ini ? ini : bat[0]; abertoF = bat.length === 1;
+    const sai = abertoF ? (ehHoje ? nm : null) : bat[bat.length - 1];
+    if (sai !== null && sai > ent) { trab = sai - ent;
+      const a0 = jor && jor.saida_almoco ? hm(jor.saida_almoco) : 660, a1 = jor && jor.volta_almoco ? hm(jor.volta_almoco) : 720;
+      if (!semAlmoco) trab -= Math.max(0, Math.min(sai, a1) - Math.max(ent, a0)); }
+  } else bat.forEach((m0, i) => { const t = T.tipos[i], m1 = i === 0 && t === 'Entrada' && ini !== null && m0 < ini ? ini : m0, m = teto !== null ? Math.min(m1, teto) : m1;
     if (ABRE.has(t)) { if (ab !== null && t === 'Volta almoço') { semSaidaAlm = true; const sa = hm(jor.saida_almoco); if (sa > ab) trab += Math.min(sa, m) - ab; } ab = m; } // esqueceu a saída do almoço: conta como saiu na hora do almoço
     else if (ab !== null) { trab += m - ab;
       if (!semAlmoco && jor && jor.saida_almoco && jor.volta_almoco && T.tipos[i] === 'Saída' && !T.tipos.some(x => x === 'Saída almoço' || x === 'Volta almoço')) { // não bateu nada no almoço: desconta o almoço da jornada
         const desc = Math.max(0, Math.min(m, hm(jor.volta_almoco)) - Math.max(ab, hm(jor.saida_almoco))); if (desc) { trab -= desc; semSaidaAlm = true; } }
       ab = null; } });
-  const aberto = ab !== null;
-  if (aberto && ehHoje) { const n = new Date(Date.now() - 4 * 3600e3), nm = n.getUTCHours() * 60 + n.getUTCMinutes(); trab += Math.max(0, (teto !== null ? Math.min(nm, teto) : nm) - ab); }
+  const aberto = abertoF !== null ? abertoF : ab !== null;
+  if (abertoF === null && aberto && ehHoje) { const n = new Date(Date.now() - 4 * 3600e3), nm = n.getUTCHours() * 60 + n.getUTCMinutes(); trab += Math.max(0, (teto !== null ? Math.min(nm, teto) : nm) - ab); }
   const util = !!(jor && jor.entrada) && !feriado;
   const previsto = util && !ABONA.includes(status) ? jornadaMin(jor) : 0;
   let saldo = trab - previsto; if (Math.abs(saldo) <= tol) saldo = 0;
@@ -308,9 +316,10 @@ async function pontoDias(DB, de, ate, fids) {
     const bs = porP.get(fid + '|' + d) || [], val = bs.filter(x => !x.anulado), pr = prP.get(fid + '|' + d) || null;
     const antes = d < b.inicio || d > lim;
     const c = antes ? { trabalhado: 0, previsto: 0, saldo: 0, atraso: 0, saiu_cedo: 0, aberto: false, incompleto: false, util: false }
-      : calcPonto(val.map(x => minTurno(x.hora, x.data)), b.livre.has(fid) ? null : b.jorDe(fid, dowDe(d), d), pr && pr.status, b.fer.has(d) && !b.esc[fid], b.tol, d === hoje, val.map(x => x.tipo_manual), b.adm.has(fid) || b.banco.has(fid) || val.some(x => x.extra_ok));
+      : calcPonto(val.map(x => minTurno(x.hora, x.data)), b.livre.has(fid) ? null : b.jorDe(fid, dowDe(d), d), pr && pr.status, b.fer.has(d) && !b.esc[fid], b.tol, d === hoje, val.map(x => x.tipo_manual), b.adm.has(fid) || b.banco.has(fid) || val.some(x => x.extra_ok), b.adm.has(fid) && !b.livre.has(fid));
     if (b.livre.has(fid)) c.saldo = 0; // livre: só conta as horas, não tem banco
     const TT = tiposDia(val.map(x => minTurno(x.hora, x.data)), b.livre.has(fid) ? null : b.jorDe(fid, dowDe(d), d), b.livre.has(fid), val.map(x => x.tipo_manual));
+    if (b.adm.has(fid) && !b.livre.has(fid) && val.length) { if (!val[0].tipo_manual) TT.tipos[0] = 'Entrada'; const u = val.length - 1; if (u > 0 && !val[u].tipo_manual) TT.tipos[u] = 'Saída'; } // ADM: almoço fixo (14/12)
     let i = 0; const batidas = bs.map(x => ({ id: x.id, hora: hhmm(minManaus(x.hora)), tipo: x.anulado ? 'anulada' : TT.tipos[i++], tipo_manual: x.tipo_manual || null, origem: x.origem, obs: x.obs, extra_ok: !!x.extra_ok, anulado: x.anulado, anulado_obs: x.anulado_obs, foto: !!x.foto, por: x.usuario_nome }));
     return { data: d, dow: dowDe(d), livre: b.livre.has(fid), escala: !!b.esc[fid], feriado: b.fer.has(d), fora_periodo: antes, hoje: d === hoje, batidas, presenca: pr, ...c };
   } };
