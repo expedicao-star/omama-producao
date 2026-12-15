@@ -2552,11 +2552,15 @@ const abrirExp=tenta(async numero=>{
 });
 // ===== etiqueta de envio (09/12/2026): folha A4 de 27 (3×9), uma por volume, com QR que abre o resumo do envio e a DANFE
 // imprime etiquetas de 1 ou vários pedidos seguidas na mesma folha (A4 de 27, 3×9), a partir da posição st (0..26)
+// 15/12/2026: idioma da etiqueta (exportação). A página do QR abre no mesmo idioma (e troca lá embaixo).
+const ETQ_IDIOMAS=[['pt','Português'],['en','English'],['es','Español'],['fr','Français'],['it','Italiano'],['de','Deutsch']];
+const ETQ_TX={pt:{p:'PEDIDO',nf:'NF',v:'VOL'},en:{p:'ORDER',nf:'INVOICE',v:'BOX'},es:{p:'PEDIDO',nf:'FACTURA',v:'BULTO'},fr:{p:'COMMANDE',nf:'FACTURE',v:'COLIS'},it:{p:'ORDINE',nf:'FATTURA',v:'COLLO'},de:{p:'BESTELLUNG',nf:'RECHNUNG',v:'PAKET'}};
+const selIdioma=(id,v)=>`<div><div class="mut">Idioma da etiqueta</div><select id="${id}" style="font-size:16px;min-width:150px">${ETQ_IDIOMAS.map(([k,n])=>`<option value="${k}" ${k===(v||'pt')?'selected':''}>${n}</option>`).join('')}</select></div>`;
 async function imprimirEtqs(lista,st){
   const xs=[38.8,105,171.1], ys=[24.7,55.7,86.8,117.8,148.8,179.6,210.6,241.7,272.7];
   let pags=[], cur=[], pos=st; const lg=document.querySelector('header .omama-r'), LOGO=lg?lg.outerHTML.replace(/class="[^"]*"/,''):'OMAMA', DEFS=(document.querySelector('header>svg:not(.logo):not(.omama-r)')||{outerHTML:''}).outerHTML;
-  for(const r of lista) for(let k=1;k<=r.volumes;k++){ const j=pos%27; if(pos>st&&j===0&&cur.length){ pags.push(cur); cur=[]; }
-    cur.push(`<div class="et" style="left:${xs[j%3]-30.5}mm;top:${ys[Math.floor(j/3)]-13}mm"><div class="qr" data-q="${esc(r.url+'?v='+k)}"></div><div class="tx"><div class="om">${LOGO}</div><div class="l">PEDIDO</div><div class="n">${esc(r.pedido)}</div>${r.nf?`<div class="nf">NF ${esc(r.nf)}</div>`:''}<div class="vo">VOL ${k}/${r.volumes}</div></div></div>`); pos++; }
+  for(const r of lista) for(let k=1;k<=r.volumes;k++){ const j=pos%27, T=ETQ_TX[r.idioma]||ETQ_TX.pt; if(pos>st&&j===0&&cur.length){ pags.push(cur); cur=[]; }
+    cur.push(`<div class="et" style="left:${xs[j%3]-30.5}mm;top:${ys[Math.floor(j/3)]-13}mm"><div class="qr" data-q="${esc(r.url+'?v='+k)}"></div><div class="tx"><div class="om">${LOGO}</div><div class="l">${T.p}</div><div class="n">${esc(r.pedido)}</div>${r.nf?`<div class="nf">${T.nf} ${esc(r.nf)}</div>`:''}<div class="vo">${T.v} ${k}/${r.volumes}</div></div></div>`); pos++; }
   pags.push(cur);
   const css=`@page{size:A4;margin:0}html,body{margin:0;font-family:Helvetica,Arial,sans-serif;color:#2b1f33}.pg{position:relative;width:210mm;height:297mm;overflow:hidden;page-break-after:always}.pg:last-child{page-break-after:auto}
     .et{position:absolute;width:61mm;height:26mm;display:flex;align-items:center;gap:2.5mm;box-sizing:border-box;padding:0 1mm}.qr{width:24mm;height:24mm;flex:none}.qr svg{width:24mm;height:24mm;display:block}
@@ -2577,12 +2581,12 @@ const etiquetasLote=tenta(async ns=>{
   const sug=p=>p.etq_volumes||p.itens.filter(i=>/^banco /i.test(i.descricao||'')).reduce((s,i)=>s+Math.round(i.qtd||0),0)||1;
   modal(`<h2 style="margin-top:0">Etiquetas de ${ps.length} pedidos</h2>
     <div class="card" style="padding:6px 12px">${ps.map((p,i)=>`<div class="row" style="justify-content:space-between;padding:5px 0;border-bottom:1px solid var(--line);flex-wrap:nowrap"><span><b>${esc(p.numero)}</b> · ${esc(p.cliente||'')}</span><label class="row" style="gap:6px;flex-wrap:nowrap">caixas <input type="number" min="1" max="200" data-lv="${i}" value="${sug(p)}" style="width:70px"></label></div>`).join('')}</div>
-    <div class="row" style="margin-top:10px"><div><div class="mut">Começar na posição da folha</div><input id="lqi" type="number" min="1" max="27" value="1" style="width:120px;font-size:18px"></div></div>
+    <div class="row" style="margin-top:10px"><div><div class="mut">Começar na posição da folha</div><input id="lqi" type="number" min="1" max="27" value="1" style="width:120px;font-size:18px"></div>${selIdioma('lqidi',ps.every(p=>p.etq_idioma===ps[0].etq_idioma)?ps[0].etq_idioma:'pt')}</div>
     <p class="mut" style="font-size:12px">Saem seguidas na mesma folha (A4 de 27). Bancos: vale o volume de cada banco que já foi escolhido no pedido (se não escolheu, vai na ordem).</p>
     <div class="row"><button class="btn" id="lqok">Imprimir etiquetas</button><button class="btn sec" id="mx">Cancelar</button></div>`);
   $('#mx').onclick=()=>modal('');
   $('#lqok').onclick=tenta(async()=>{ $('#lqok').disabled=true; const vs=[...$('#modal').querySelectorAll('[data-lv]')].map(x=>Math.max(1,parseInt(x.value)||1));
-    const rs=[]; for(let i=0;i<ps.length;i++) rs.push(await api(`/api/pedidos/${encodeURIComponent(ps[i].numero)}/etiqueta`,{volumes:vs[i]}));
+    const rs=[]; for(let i=0;i<ps.length;i++) rs.push(await api(`/api/pedidos/${encodeURIComponent(ps[i].numero)}/etiqueta`,{volumes:vs[i],idioma:$('#lqidi').value}));
     await imprimirEtqs(rs,Math.min(27,Math.max(1,parseInt($('#lqi').value)||1))-1);
     toast(`${rs.reduce((s,r)=>s+r.volumes,0)} etiqueta(s) de ${rs.length} pedido(s)`); });
 });
@@ -2596,7 +2600,7 @@ const etiquetasPedido=tenta(async p=>{
   const linha=(u,i)=>`<div class="row" style="justify-content:space-between;padding:4px 0;border-bottom:1px solid var(--line);flex-wrap:nowrap;gap:8px"><span style="font-size:14px">${esc(u.nome)}</span><select data-un="${i}" style="min-width:86px"></select></div>`;
   modal(`<h2 style="margin-top:0">Etiquetas · Pedido ${esc(p.numero)}</h2>
     <div class="row"><div><div class="mut">Quantas caixas (volumes)</div><input id="eqv" type="number" min="1" max="200" value="${vol0}" style="width:120px;font-size:18px"></div>
-      <div><div class="mut">Começar na posição da folha</div><input id="eqi" type="number" min="1" max="27" value="1" style="width:120px;font-size:18px"></div></div>
+      <div><div class="mut">Começar na posição da folha</div><input id="eqi" type="number" min="1" max="27" value="1" style="width:120px;font-size:18px"></div>${selIdioma('eqidi',p.etq_idioma)}</div>
     <p class="mut" style="font-size:12px">Folha A4 de 27 (3 por linha). A posição conta da esquerda pra direita, de cima pra baixo; use pra aproveitar folha já usada. No QR de cada caixa aparece o que está dentro.</p>
     <div style="max-height:46vh;overflow:auto">
     ${bc.length?`<div class="mut" style="margin-top:4px"><b>Bancos</b> · 1 por caixa</div><div class="card" style="padding:6px 12px">${un.map((u,i)=>u.b?linha(u,i):'').join('')}</div>`:''}
@@ -2614,7 +2618,7 @@ const etiquetasPedido=tenta(async p=>{
   $('#eqok').onclick=tenta(async()=>{ const vol=nVol(), ini=$('#eqi').value;
     const cb=bc.map(u=>u.cx).filter(Boolean), rep=cb.filter((c,i,a)=>a.indexOf(c)!==i); if(rep.length) throw new Error('Tem mais de um banco no Vol '+rep[0]+' — ajusta os volumes');
     if(bc.some(u=>!u.cx)) throw new Error('Escolha a caixa de todos os bancos'); $('#eqok').disabled=true;
-    const r=await api(`/api/pedidos/${encodeURIComponent(p.numero)}/etiqueta`,{volumes:vol,caixas:un.filter(u=>u.cx).map(u=>({caixa:u.cx,pedido_item_id:u.pi}))}); const st=Math.min(27,Math.max(1,parseInt(ini)||1))-1;
+    const r=await api(`/api/pedidos/${encodeURIComponent(p.numero)}/etiqueta`,{volumes:vol,idioma:$('#eqidi').value,caixas:un.filter(u=>u.cx).map(u=>({caixa:u.cx,pedido_item_id:u.pi}))}); const st=Math.min(27,Math.max(1,parseInt(ini)||1))-1;
     await imprimirEtqs([r],st);
     const sem=un.filter(u=>!u.cx).length;
     toast(`${r.volumes} etiqueta(s)${sem?` · ${sem} peça(s) sem caixa`:''} · QR abre ${r.url.replace(/^https?:\/\//,'')}`); });
