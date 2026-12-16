@@ -452,7 +452,6 @@ async function iris(req, env, usuario, body) {
   if (n && n.n >= IRIS_LIMITE_DIA) return { erro: `Hoje já foram ${n.n} perguntas, o limite do dia. Amanhã eu volto.` };
   const pode = f => usuario.admin || !IRIS_PERM[f] || IRIS_PERM[f].some(t => usuario.permissoes.includes(t));
   const FS = FERRAMENTAS.filter(f => pode(f.name));
-  const tools = FS.map(f => ({ name: f.name, description: f.description.slice(0, 400), parameters: f.inputSchema && Object.keys(f.inputSchema.properties || {}).length ? f.inputSchema : { type: 'object', properties: {} } }));
   const dia = new Date(hoje + 'T12:00:00Z').toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC' });
   const sys = `Você é a Iris, assistente do Cerne, o sistema de produção da OMAMA (fábrica de móveis e peças de madeira em Manaus). Hoje é ${dia} (${hoje}). Quem pergunta: ${usuario.nome}.
 Regras:
@@ -463,21 +462,23 @@ Regras:
   const hist = (Array.isArray(body.historico) ? body.historico : []).slice(-6).filter(m => m && ['user', 'assistant'].includes(m.role) && typeof m.content === 'string').map(m => ({ role: m.role, content: m.content.slice(0, 1500) }));
   const pergunta = String(body.pergunta || '').trim().slice(0, 800);
   if (!pergunta) return { erro: 'Escreve a pergunta.' };
-  const msgs = [{ role: 'system', content: sys }, ...hist, { role: 'user', content: pergunta }], usadas = [];
-  let resposta = '';
-  for (let volta = 0; volta < 4; volta++) {
-    const r = await env.AI.run(IRIS_MODELO, { messages: msgs, tools, max_tokens: 700, temperature: 0.2 });
-    const calls = (r && r.tool_calls) || [];
-    if (!calls.length) { resposta = String((r && r.response) || '').trim(); break; }
-    for (const c of calls.slice(0, 3)) {
-      const f = FS.find(x => x.name === c.name); let txt;
-      if (!f) txt = 'Ferramenta não existe.';
-      else { let args = c.arguments || {}; if (typeof args === 'string') { try { args = JSON.parse(args); } catch (e) { args = {}; } }
-        const rr = await app.fetch(new Request('https://interno' + f.path(args), { headers: { 'X-Codigo': env.CODIGO } }), env).catch(e => null);
-        txt = rr ? await rr.text() : 'erro ao consultar'; usadas.push(c.name); }
-      msgs.push({ role: 'assistant', content: JSON.stringify({ name: c.name, arguments: c.arguments || {} }) }, { role: 'tool', name: c.name, content: txt.length > 7000 ? txt.slice(0, 7000) + ' …(cortado)' : txt });
-    }
+  // 1º passo: a IA escolhe quais consultas fazer (até 3); 2º: responde com os dados na mão (sem o protocolo de tool calling, que o modelo não segue bem)
+  const lista = FS.map(f => `- ${f.name}(${Object.keys((f.inputSchema && f.inputSchema.properties) || {}).join(', ')}): ${f.description.slice(0, 220)}`).join('\n');
+  const plano = await env.AI.run(IRIS_MODELO, { messages: [{ role: 'system', content: `Você escolhe quais consultas do Cerne fazer pra responder a pergunta. Hoje é ${hoje}. Consultas disponíveis:\n${lista}\n
+Dicas: pedidos atrasados, prazos e situação de pedido → fila_pedidos ou pedidos_abertos (um pedido específico → pedido com numero). Peça pronta/estoque pra vender → estoque_pra_venda. Onde está cada peça/OP → mapa_fabrica ou ops_abertas. Uma OP → op_detalhe. Quem trabalhou/produziu → producao_periodo ou eficiencia. Faltas → faltas_semana. Ponto de um dia → ponto_dia. Defeitos → defeitos. Resumo geral → resumo_fabrica.
+Responda SÓ com JSON: {"consultas":[{"nome":"...","args":{...}}]} (no máximo 3; lista vazia se não precisar de dado).` }, ...hist, { role: 'user', content: pergunta }], max_tokens: 300, temperature: 0 });
+  let consultas = [];
+  try { const t = String((plano && plano.response) || (typeof plano === 'string' ? plano : '')), j = JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1)); consultas = Array.isArray(j.consultas) ? j.consultas.slice(0, 3) : []; } catch (e) { consultas = []; }
+  const usadas = [], dados = [];
+  for (const c of consultas) {
+    const f = FS.find(x => x.name === c.nome); if (!f) continue;
+    const args = c.args && typeof c.args === 'object' ? c.args : {};
+    const rr = await app.fetch(new Request('https://interno' + f.path(args), { headers: { 'X-Codigo': env.CODIGO } }), env).catch(() => null);
+    const txt = rr ? await rr.text() : 'erro ao consultar'; usadas.push(f.name);
+    dados.push(`### ${f.name} ${JSON.stringify(args)}\n${txt.length > 9000 ? txt.slice(0, 9000) + ' …(cortado)' : txt}`);
   }
+  const r = await env.AI.run(IRIS_MODELO, { messages: [{ role: 'system', content: sys }, ...hist, { role: 'user', content: `${pergunta}\n\n---\nDados do Cerne agora (use só isto; se não tiver a resposta aqui, diga que não achou):\n${dados.join('\n\n') || '(nenhuma consulta feita)'}` }], max_tokens: 600, temperature: 0.2 });
+  let resposta = String((r && r.response) || '').trim();
   if (!resposta) resposta = 'Não consegui responder agora. Tenta perguntar de outro jeito.';
   await DB.prepare('insert into iris_log(usuario, pergunta, resposta, ferramentas) values(?,?,?,?)').bind(usuario.nome, pergunta, resposta, usadas.join(',')).run();
   return { resposta, ferramentas: usadas };
