@@ -369,6 +369,13 @@ async function tFila(){
 }
 
 // ===== Custo e output da produção (alinhado às planilhas CAPACIDADE e CUSTOS DE PRODUÇÃO 2026-11)
+// 16/12/2026: deixa só as primeiras seções abertas; as outras viram "▸ título" que abre no clique (lembra o que a pessoa abriu)
+function dobrar(el,abertas,chave){ if(!el) return; const kids=[...el.children]; let atual=null, i=0; const ab=(()=>{ try{ return JSON.parse(ls.get('dobra_'+chave)||'{}'); }catch(e){ return {}; } })();
+  kids.forEach(k=>{ if(k.tagName==='H3'){ const tit=k.textContent.trim(), d=document.createElement('details'); d.className='dobra'; d.open=tit in ab?ab[tit]:i<abertas; i++;
+      const s=document.createElement('summary'); s.appendChild(k.cloneNode(true)); d.appendChild(s); el.insertBefore(d,k); k.remove(); atual=d;
+      d.ontoggle=()=>{ ab[tit]=d.open; try{ ls.set('dobra_'+chave,JSON.stringify(ab)); }catch(e){} }; }
+    else if(atual) atual.appendChild(k); });
+  if(!$('#dobraCss')){ const st=document.createElement('style'); st.id='dobraCss'; st.textContent='details.dobra>summary{list-style:none;cursor:pointer}details.dobra>summary::-webkit-details-marker{display:none}details.dobra>summary h3{display:inline-block}details.dobra>summary h3::before{content:"▸ ";color:var(--lil)}details.dobra[open]>summary h3::before{content:"▾ "}@media print{details.dobra>*{display:block}}'; document.head.appendChild(st); } }
 async function tCusto(){
   S.cuP=S.cuP||'mes'; S.cuV=S.cuV||'pecas'; S.cuB=S.cuB||hojeISO();
   const b=new Date(S.cuB+'T12:00'); let de, ate;
@@ -396,7 +403,7 @@ async function tCusto(){
       <h3 style="margin:18px 0 4px">Por dia (clique pra ver as etapas)</h3>
       ${tab(['Dia','Pessoa','n:Etapas','n:Horas','n:Medido','n:Mão de obra','n:Peças iniciadas','n:Madeira'],L.map((r,i)=>`<tr class="link" data-i="${i}"><td>${brData(r.dia)}</td><td>${esc(r.nome)}</td><td class="n">${r.etapas.length}</td><td class="n">${hh(r.min)}</td><td class="n">${pc(r.min?Math.round(r.min_medido/r.min*100):null)}</td><td class="n">${brl(r.mao_obra)}</td><td class="n">${r.pecas_iniciadas||''}</td><td class="n">${r.madeira?brl(r.madeira):'—'}</td></tr><tr id="cpe${i}" style="display:none"><td colspan="8"><div style="font-size:12px">${r.etapas.map(e=>`${e.tipo==='RT'?'RT '+(e.op-100000):'OP '+e.op} · ${esc(e.item)} · ${esc(e.etapa)} · <b>${hh(e.min)}</b>${e.medido?'':' <span class="mut">(estimado)</span>'}`).join('<br>')}</div></td></tr>`),'Nenhuma etapa apontada no período.')}`;
     $('#cu').querySelectorAll('[data-i]').forEach(x=>x.onclick=()=>{ const t=$('#cpe'+x.dataset.i); t.style.display=t.style.display==='none'?'':'none'; });
-    return;
+    dobrar($('#cu'),1,'custo_p'); return;
   }
   const d=await api(`/api/custos?de=${D}&ate=${A}`);
   const pr=d.produzido, qt=pr.reduce((s,r)=>s+r.qtd,0), tot=pr.reduce((s,r)=>s+r.total,0), fat=pr.reduce((s,r)=>s+r.preco*r.qtd,0), e=d.encaminhado, ap=d.apontamento||{semanas:[],lotes:[]};
@@ -431,6 +438,7 @@ async function tCusto(){
       ${ed?'<button class="btn" id="cps">Salvar parâmetros</button> <button class="btn sec" id="cbs">Buscar custo dos blocos no Sensio agora</button>':'<p class="mut">Só o administrador muda os parâmetros.</p>'}</div>`;
     if($('#cps')) $('#cps').onclick=tenta(async()=>{ const b={hora_real:$('#chr').checked?1:0}; $('#cpb').querySelectorAll('[data-k]').forEach(x=>{ if(x.value!=='') b[x.dataset.k]=+x.value; }); await api('/api/custos/param',b); toast('Parâmetros salvos'); tCusto(); });
     if($('#cbs')) $('#cbs').onclick=tenta(async()=>{ const r=await api('/api/custos/blocos',{}); toast(`${r.blocos} blocos atualizados pelo Sensio`); tCusto(); }); };
+  dobrar($('#cu'),1,'custo');
 }
 // ===== Apontamentos estranhos: pra conferir com o apontador o que houve (só olhar, não corrige)
 async function tApont(){
@@ -639,9 +647,15 @@ const abrirPedido = tenta(async numero=>{
 
 // ===== itens
 async function tItens(){
-  app.innerHTML = `<div class="row"><input id="ib" placeholder="Buscar item (nome ou código)" value="${esc(S.bi||'')}" style="flex:1"></div><br><div class="card" id="il">Carregando…</div>`;
-  let t; const busca=async()=>{ S.bi=$('#ib').value; const l=await api('/api/itens?q='+encodeURIComponent(S.bi));
-    $('#il').innerHTML=`<table><tr><th>Código</th><th>Nome</th><th>Tipo</th><th class="n">Roteiro</th><th class="n">Manaus</th><th class="n">São Paulo</th><th class="n">Pátio</th></tr>${l.map(i=>`<tr data-id="${i.id}" style="cursor:pointer;${i.ativo?'':'opacity:.5'}"><td>${i.codigo}</td><td>${esc(i.nome)}${i.tipo==='Produto'&&i.produz===0?' <span class="mut" style="font-size:11px;border:1px solid var(--mut);border-radius:6px;padding:0 5px">não produz</span>':''}</td><td class="mut">${i.tipo}</td><td class="n">${i.n_rot||'–'}</td><td class="n">${i.saldo_pa?fmt(i.saldo_pa,0):''}</td><td class="n">${i.saldo_sp?fmt(i.saldo_sp,0):''}</td><td class="n">${i.saldo_patio?fmt(i.saldo_patio,3):''}</td></tr>`).join('')}</table>`;
+  // 16/12/2026: abre só nos produtos em linha (eram 400 linhas de uma vez); os outros tipos ficam num filtro
+  S.biT=S.biT||'linha';
+  app.innerHTML = `<div class="row"><input id="ib" placeholder="Buscar item (nome ou código)" value="${esc(S.bi||'')}" style="flex:1"></div><div class="row" id="ibt" style="gap:4px;margin-top:8px"></div><div class="card" id="il" style="margin-top:10px">Carregando…</div>`;
+  let t; const busca=async()=>{ S.bi=$('#ib').value; const l0=await api('/api/itens?q='+encodeURIComponent(S.bi));
+    const tipos=[...new Set(l0.map(i=>i.tipo).filter(Boolean))].filter(x=>x!=='Produto'), F=[['linha','Produtos em linha',i=>i.tipo==='Produto'&&i.ativo&&i.produz!==0],...tipos.map(x=>[x,x,i=>i.tipo===x&&i.ativo]),['fora','Fora de linha / inativos',i=>!i.ativo||(i.tipo==='Produto'&&i.produz===0)],['todos','Todos',()=>true]];
+    if(!F.some(f=>f[0]===S.biT)) S.biT='linha'; const l=l0.filter(F.find(f=>f[0]===S.biT)[2]);
+    $('#ibt').innerHTML=F.map(([k,n,f])=>`<button class="btn ${S.biT===k?'':'sec'} sm" data-bt="${k}">${n} <span style="opacity:.7">${l0.filter(f).length}</span></button>`).join('');
+    $('#ibt').querySelectorAll('[data-bt]').forEach(b=>b.onclick=()=>{ S.biT=b.dataset.bt; busca(); });
+    $('#il').innerHTML=`<table><tr><th>Código</th><th>Nome</th><th>Tipo</th><th class="n">Roteiro</th><th class="n">Manaus</th><th class="n">São Paulo</th><th class="n">Pátio</th></tr>${l.map(i=>`<tr data-id="${i.id}" style="cursor:pointer;${i.ativo?'':'opacity:.5'}"><td>${i.codigo}</td><td>${esc(i.nome)}${i.tipo==='Produto'&&i.produz===0?' <span class="mut" style="font-size:11px;border:1px solid var(--mut);border-radius:6px;padding:0 5px">não produz</span>':''}</td><td class="mut">${i.tipo}</td><td class="n">${i.n_rot||'–'}</td><td class="n">${i.saldo_pa?fmt(i.saldo_pa,0):''}</td><td class="n">${i.saldo_sp?fmt(i.saldo_sp,0):''}</td><td class="n">${i.saldo_patio?fmt(i.saldo_patio,3):''}</td></tr>`).join('')||'<tr><td colspan="7" class="mut">Nenhum item.</td></tr>'}</table>`;
     $('#il').querySelectorAll('[data-id]').forEach(r=>r.onclick=()=>abrirItem(+r.dataset.id)); };
   $('#ib').oninput=()=>{clearTimeout(t);t=setTimeout(busca,300)}; busca();
 }
@@ -1652,7 +1666,7 @@ async function tHoje(){
   const caixa=(t,v,s,c)=>`<div class="card" style="padding:10px 14px;margin:0"><div class="mut" style="font-size:12px">${t}</div><div style="font-size:28px;font-weight:800;line-height:1.2${c?';color:'+c:''}">${v}</div><div class="mut" style="font-size:12px">${s}</div></div>`;
   const dias=s=>{ const n=diasAte(s); return n<0?`${-n} dia${n<-1?'s':''} atrasado`:n===0?'vence hoje':`em ${n} dia${n>1?'s':''}`; };
   const lin=(t,s,attr)=>`<div ${attr||''} style="display:flex;gap:10px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line);cursor:pointer"><div style="flex:1;min-width:0">${t}</div><span class="mut" style="font-size:12px;text-align:right;white-space:nowrap">${s}</span></div>`;
-  const bloco=(tit,cor,L,vz)=>`<div class="card" style="margin:0;border-top:4px solid ${cor}"><div class="row" style="justify-content:space-between"><b>${tit}</b><span class="mut">${L.length}</span></div>${L.length?L.slice(0,12).join('')+(L.length>12?`<div class="mut" style="padding:6px 0">+ ${L.length-12}</div>`:''):`<div class="mut" style="padding:8px 0">${vz}</div>`}</div>`;
+  const bloco=(tit,cor,L,vz)=>`<div class="card" style="margin:0;border-top:4px solid ${cor}"><div class="row" style="justify-content:space-between"><b>${tit}</b><span class="mut">${L.length}</span></div>${L.length?L.slice(0,6).join('')+(L.length>6?`<details><summary class="mut" style="padding:6px 0;cursor:pointer">+ ${L.length-6} mais</summary>${L.slice(6).join('')}</details>`:''):`<div class="mut" style="padding:8px 0">${vz}</div>`}</div>`;
   const op=o=>`<b>${esc(o.item)}</b><div class="mut" style="font-size:12px">${nomeOp(o.codigo)} · ${esc(o.etapa)}${o.pedido?' · Pedido '+esc(o.pedido):''}${o.funcionario?' · '+esc(o.funcionario):''}</div>`;
   $('#hj').className='';
   $('#hj').innerHTML=`<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:10px 0">
