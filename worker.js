@@ -468,7 +468,8 @@ Regras:
 Dicas: pedidos atrasados, prazos e situação de pedido → fila_pedidos ou pedidos_abertos (um pedido específico → pedido com numero). Peça pronta/estoque pra vender → estoque_pra_venda. Onde está cada peça/OP → mapa_fabrica ou ops_abertas. Uma OP → op_detalhe. Quem trabalhou/produziu → producao_periodo ou eficiencia. Faltas → faltas_semana. Ponto de um dia → ponto_dia. Defeitos → defeitos. Resumo geral → resumo_fabrica.
 Responda SÓ com JSON: {"consultas":[{"nome":"...","args":{...}}]} (no máximo 3; lista vazia se não precisar de dado).` }, ...hist, { role: 'user', content: pergunta }], max_tokens: 300, temperature: 0 });
   let consultas = [];
-  try { const t = String((plano && plano.response) || (typeof plano === 'string' ? plano : '')), j = JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1)); consultas = Array.isArray(j.consultas) ? j.consultas.slice(0, 3) : []; } catch (e) { consultas = []; }
+  const raw = plano && plano.response !== undefined ? plano.response : plano;
+  try { const j = raw && typeof raw === 'object' ? raw : (t => JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1)))(String(raw || '')); consultas = Array.isArray(j.consultas) ? j.consultas.slice(0, 3) : []; } catch (e) { consultas = []; }
   const usadas = [], dados = [];
   for (const c of consultas) {
     const f = FS.find(x => x.name === c.nome); if (!f) continue;
@@ -481,7 +482,7 @@ Responda SÓ com JSON: {"consultas":[{"nome":"...","args":{...}}]} (no máximo 3
   let resposta = String((r && r.response) || '').trim();
   if (!resposta) resposta = 'Não consegui responder agora. Tenta perguntar de outro jeito.';
   await DB.prepare('insert into iris_log(usuario, pergunta, resposta, ferramentas) values(?,?,?,?)').bind(usuario.nome, pergunta, resposta, usadas.join(',')).run();
-  return { resposta, ferramentas: usadas };
+  return { resposta, ferramentas: usadas, ...(body.debug && usuario.admin ? { plano: raw } : {}) };
 }
 // 15/12/2026: base do custo (parâmetros, custo da hora da planilha ou do gasto real de Operações do último mês fechado, custo da madeira por peça).
 // Custo do bloco: o do cadastro do Sensio (item.custo, atualizado todo dia por blocosSensio); sem custo lá, o parâmetro bloco_A…F.
