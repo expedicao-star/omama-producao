@@ -254,38 +254,25 @@ const MENU_FIN=[['Financeiro',[['resumo','◉','Resumo'],['cob','☎','Cobrança
 const MENU_PERM=[['Comercial',[['com','◆','Fila de pedidos (mudar ordem e prazo), acompanhamento e estoque pra venda'],['ped','✉','Pedidos e clientes'],['exp','⇪','Expedição']]],...MENU.slice(1).map(([g,its])=>[g,its.filter(x=>!['mapa','apont','custo','mp','hoje'].includes(x[0])).map(x=>x[0]==='ponto'?['ponto','⏱','Relógio de ponto (tablet de bater ponto)']:x[0]==='pontoadm'?['pontoadm','◷','Ponto e banco de horas (ver batidas, fotos, espelho, liberar saída, configurar)']:x)]),['Financeiro',[['fin','$','Financeiro (tudo)']]]];
 let fechados=[]; try{ fechados=JSON.parse(ls.get('menuFechado')||'[]'); }catch(e){}
 const pode=t=>!!EU&&(['ponto','pontoadm'].includes(t)?!!(EU.admin||(EU.permissoes||[]).includes(t)):((/^com_/.test(t)&&(t='com'),t==='mapa'&&(t='painel'),t==='apont'&&(t='_admin'),t==='custo'&&(t='rel'),t==='cli'&&(t='ped'),(t==='orc'||t==='precos'||t==='proj')&&(t='ped'),t==='sep'&&(t=['com','ped','exp'].find(x=>EU.admin||(EU.permissoes||[]).includes(x))||'com'),t==='ins'&&(t='estoque'),t==='mp'&&(t='estoque'),t==='hoje'&&(t='painel'),EU.admin||(['usu','perm'].includes(t)?false:(EU.permissoes||[]).includes(t)))));
-// 16/12/2026 (pedido do Mark: menos telas e menos informação): menu enxuto de 12 entradas. As telas antigas continuam,
-// agora como abas dentro da entrada (mesmas chaves e permissões). [chave, nome, [[aba, nome da aba], ...]]
-const MENU2=[['Produção',[['e_hoje','Hoje',[['hoje','Resumo'],['painel','Painel'],['mapa','Mapa da fábrica']]],['e_set','Setores',[['fila','Setores']]],['e_ops','OPs',[['ops','OPs']]],['e_qual','Qualidade',[['qual','Controle de qualidade'],['defeitos','Defeitos']]]]],
-  ['Comercial',[['e_ped','Pedidos',[['com','Fila'],['ped','Pedidos'],['com_acomp','Acompanhamento'],['sep','Peças separadas']]],['e_exp','Expedição',[['exp','Expedição']]],['e_orc','Orçamentos',[['orc','Orçamentos'],['precos','Tabela de preços'],['proj','Projeção de vendas']]]]],
-  ['Estoque',[['e_est','Estoque',[['estoque','Produtos'],['mp','Madeira'],['ins','Insumos']]],['e_ent','Entradas',[['ent','Entrada de madeira'],['inv','Inventário']]]]],
-  ['Gestão',[['e_pes','Pessoas',[['func','Funcionários'],['pontoadm','Ponto e banco de horas'],['assid','Assiduidade'],['ponto','Relógio de ponto']]],['e_num','Números',[['sem','Semana'],['rel','Produção'],['efic','Eficiência'],['custo','Custo e output'],['apont','Apontamentos estranhos']]],['e_cad','Cadastros',[['itens','Itens'],['cli','Clientes']]]]]];
-const entradaDe=t=>MENU2.flatMap(x=>x[1]).find(e=>e[2].some(a=>a[0]===t));
 function menu(){
   if(S.tab==='fin') S.tab='painel'; // financeiro fica no Sensio (30/11/2026)
-  document.body.classList.remove('fin');
-  const TCOM=MENU[0][1].map(x=>x[0]);
-  if(!['usu','perm'].includes(S.tab)) S.modoCom=TCOM.includes(S.tab); document.body.classList.toggle('com',!!S.modoCom);
-  const mb=$('#modo'); if(mb){ mb.style.display='none'; mb.onclick=null; }
-  const ent=entradaDe(S.tab); if(ent) ls.set('sub_'+ent[0],S.tab);
-  const grupos=MENU2.map(([g,es])=>[g,es.filter(e=>e[2].some(a=>pode(a[0])))]).filter(([,es])=>es.length);
-  $('#side').innerHTML=grupos.map(([g,es])=>`<button class="gh ${fechados.includes(g)?'fechado':''}" data-g="${g}">${g}<i>▾</i></button>
-    <div ${fechados.includes(g)?'style="display:none"':''}>${es.map(e=>`<button class="gi ${ent&&ent[0]===e[0]?'on':''}" data-e="${e[0]}">${e[1]}</button>`).join('')}</div>`).join('')
-    +`<div style="border-top:1px solid var(--line);margin-top:14px;padding-top:10px"><div class="mut" style="padding:4px 18px">Entrou como <b>${esc(EU&&EU.nome||'')}</b>${EU&&EU.admin?' · admin':''}</div>${EU&&EU.admin?`<button class="gi ${S.tab==='usu'?'on':''}" data-t="usu">Usuários</button><button class="gi ${S.tab==='perm'?'on':''}" data-t="perm">Permissões</button>`:''}<button class="gi" id="senha" style="color:var(--mut)">Trocar minha senha</button><button class="gi" id="sair" style="color:var(--mut)">Sair</button></div>`;
-  const ir=t=>{ S.tab=t; ls.set('aba',S.tab); document.body.classList.remove('menu'); menu(); render(); };
-  $('#side').querySelectorAll('[data-g]').forEach(b=>b.onclick=()=>{ const g=b.dataset.g; fechados=fechados.includes(g)?fechados.filter(x=>x!==g):[...fechados,g]; ls.set('menuFechado',JSON.stringify(fechados)); menu(); });
-  $('#side').querySelectorAll('[data-e]').forEach(b=>b.onclick=()=>{ const e=MENU2.flatMap(x=>x[1]).find(x=>x[0]===b.dataset.e), ult=ls.get('sub_'+e[0]); ir(ult&&e[2].some(a=>a[0]===ult)&&pode(ult)?ult:e[2].find(a=>pode(a[0]))[0]); });
-  $('#side').querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>ir(b.dataset.t));
+  const fin=false; document.body.classList.toggle('fin',fin); if(fin&&!S.fsub) S.fsub=ls.get('fsub')||'resumo';
+  // dois modos: PRODUÇÃO e COMERCIAL (botão ao lado da logo alterna; cada um tem seu menu)
+  const TCOM=MENU[0][1].map(x=>x[0]), MPROD=MENU.slice(1), MCOM=MENU.slice(0,1);
+  if(!['usu','perm'].includes(S.tab)) S.modoCom=TCOM.includes(S.tab); const com=!!S.modoCom; document.body.classList.toggle('com',com);
+  const temCom=TCOM.some(pode), temProd=MPROD.flatMap(x=>x[1]).map(x=>x[0]).some(pode);
+  const mb=$('#modo'); mb.textContent=com?'COMERCIAL':'PRODUÇÃO'; mb.title=temCom&&temProd?'Trocar entre Produção e Comercial':''; mb.classList.toggle('troca',temCom&&temProd);
+  mb.onclick=()=>{ if(!(temCom&&temProd)) return; const lista=(com?MPROD:MCOM).flatMap(x=>x[1]).map(x=>x[0]); ls.set(com?'abaCom':'abaProd',S.tab); const a=ls.get(com?'abaProd':'abaCom'); S.tab=a&&lista.includes(a)&&pode(a)?a:(lista.find(pode)||'nada'); S.modoCom=!com; ls.set('aba',S.tab); document.body.classList.remove('menu'); menu(); render(); };
+  const MENU_V=com?MCOM:MPROD;
+  $('#side').innerHTML=(fin?MENU_FIN.map(([g,its])=>`<button class="gh" data-g="${g}">${g}<i>▾</i></button><div>${its.map(([k,ic,n])=>`<button class="gi ${S.fsub===k?'on':''}" data-fsm="${k}"><b>${ic}</b>${n}</button>`).join('')}</div>`).join(''):MENU_V.map(([g,its])=>[g,its.filter(([t])=>pode(t))]).filter(([g,its])=>its.length).map(([g,its])=>`<button class="gh ${fechados.includes(g)?'fechado':''}" data-g="${g}">${g}<i>▾</i></button>
+    <div ${fechados.includes(g)?'style="display:none"':''}>${its.map(([t,ic,n])=>`<button class="gi ${S.tab===t?'on':''}" data-t="${t}"><b>${ic}</b>${n}</button>`).join('')}</div>`).join(''))
+    +`<div style="border-top:1px solid var(--line);margin-top:14px;padding-top:10px"><div class="mut" style="padding:4px 18px">Entrou como <b>${esc(EU&&EU.nome||'')}</b>${EU&&EU.admin?' · admin':''}</div>${EU&&EU.admin?`<button class="gi ${S.tab==='usu'?'on':''}" data-t="usu"><b>⚿</b>Usuários</button><button class="gi ${S.tab==='perm'?'on':''}" data-t="perm"><b>☑</b>Permissões</button>`:''}<button class="gi" id="senha" style="color:var(--mut)"><b>✱</b>Trocar minha senha</button><button class="gi" id="sair" style="color:var(--mut)"><b>⏻</b>Sair</button></div>`;
+  $('#side').querySelectorAll('[data-g]').forEach(b=>b.onclick=()=>{ const g=b.dataset.g, todos=MENU_V.map(x=>x[0]); fechados=fechados.includes(g)?[...fechados.filter(x=>!todos.includes(x)),...todos.filter(x=>x!==g)]:[...fechados,g]; ls.set('menuFechado',JSON.stringify(fechados)); menu(); });
+  $('#side').querySelectorAll('[data-fsm]').forEach(b=>b.onclick=()=>{ S.fsub=b.dataset.fsm; ls.set('fsub',S.fsub); document.body.classList.remove('menu'); menu(); render(); });
+  $('#side').querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{ S.tab=b.dataset.t; ls.set('aba',S.tab); document.body.classList.remove('menu'); menu(); render(); });
   $('#senha').onclick=()=>{ document.body.classList.remove('menu'); trocarSenha(); };
   $('#sair').onclick=async()=>{ try{ await api('/api/auth/sair',{}); }catch(e){} ls.del('token'); telaLogin(); };
-  // abas da entrada (só quando tem mais de uma liberada)
-  if(!$('#subtCss')){ const st=document.createElement('style'); st.id='subtCss'; st.textContent='#subt{display:flex;gap:4px;overflow-x:auto;padding:12px 16px 0;scrollbar-width:none}#subt:empty{display:none}#subt button{flex:none;border:0;background:none;font:inherit;font-size:15px;font-weight:600;color:var(--mut);padding:8px 14px;border-radius:999px;cursor:pointer;min-height:40px}#subt button:hover{background:var(--card2)}#subt button.on{background:var(--lil);color:#fff}@media(min-width:1000px){body.logado #subt{margin-left:240px}}@media print{#subt{display:none}}body.tv #subt{display:none}'; document.head.appendChild(st); }
-  let sb=$('#subt'); if(!sb){ sb=document.createElement('nav'); sb.id='subt'; app.parentNode.insertBefore(sb,app); }
-  const abas=ent?ent[2].filter(a=>pode(a[0])):[];
-  sb.innerHTML=abas.length>1?abas.map(([t,n])=>`<button class="${S.tab===t?'on':''}" data-st="${t}">${n}</button>`).join(''):'';
-  sb.querySelectorAll('[data-st]').forEach(b=>b.onclick=()=>ir(b.dataset.st));
-  const aba=ent&&ent[2].find(a=>a[0]===S.tab);
-  $('#pg').textContent=ent?(abas.length>1&&aba[1]!==ent[1]?ent[1]+' · '+aba[1]:ent[1]):S.tab==='usu'?'Usuários':S.tab==='perm'?'Permissões':(MENU.flatMap(x=>x[1]).find(x=>x[0]===S.tab)||[])[2]||'';
+  const at=fin?MENU_FIN[0][1].find(x=>x[0]===S.fsub):MENU.flatMap(x=>x[1]).find(x=>x[0]===S.tab); $('#pg').textContent=at?at[2]:S.tab==='usu'?'Usuários':S.tab==='perm'?'Permissões':'';
 }
 $('#hamb').onclick=()=>document.body.classList.toggle('menu');
 $('#sideBg').onclick=()=>document.body.classList.remove('menu');
