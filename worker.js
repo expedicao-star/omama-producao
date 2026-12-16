@@ -2501,6 +2501,17 @@ const app = {
         await DB.prepare('insert into estoque_mov(item_id, deposito_id, qtd, motivo) values(?,?,?,?)').bind(body.item_id, body.deposito_id, Number(body.qtd), body.motivo || 'Ajuste manual').run();
         return json(req, { ok: true });
       }
+      // 16/12/2026: muda o dia de uma movimentação manual (ex.: entrada lançada no dia seguinte). Só admin; não mexe em entrada de OP.
+      if ((m = p.match(/^\/api\/estoque\/mov\/(\d+)\/data$/)) && req.method === 'POST') {
+        if (!usuario.admin) return json(req, { erro: 'Só o administrador muda a data' }, 403);
+        const dia = String(body.data || '');
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(dia) || dia > hojeManaus() || dia < '2026-01-01') return json(req, { erro: 'Escolha um dia até hoje' }, 400);
+        const mv = await one(DB, 'select id, op_id from estoque_mov where id=?', Number(m[1]));
+        if (!mv) return json(req, { erro: 'Movimentação não encontrada' }, 404);
+        if (mv.op_id) return json(req, { erro: 'Entrada de OP: mude a data pela OP' }, 400);
+        await DB.prepare('update estoque_mov set data=? where id=?').bind(dia + ' 19:30:00', mv.id).run();
+        return json(req, { ok: true });
+      }
       if (p === '/api/estoque/movs') {
         // filtros opcionais: de / ate (AAAA-MM-DD, horário de Manaus) e deposito_id; sem filtro = as 100 últimas
         const w2 = [], b2 = [], de = q('de'), ate = q('ate'), dep = Number(q('deposito_id') || 0);
