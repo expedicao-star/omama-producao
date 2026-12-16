@@ -436,6 +436,52 @@ async function padraoVivo(DB) {
     for (let i = 0; i < st.length; i += 100) await DB.batch(st.slice(i, i + 100));
   } catch (e) { console.log('padraoVivo', e && e.message); }
 }
+// ---------- Iris (16/12/2026): assistente do Cerne. Responde perguntas com os dados ao vivo (as mesmas ferramentas do conector MCP),
+// só leitura, curto e direto. IA da Cloudflare (Workers AI, binding AI), sem chave de API. Cada pessoa só usa as ferramentas das telas que pode ver.
+const IRIS_MODELO = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
+const IRIS_LIMITE_DIA = 80; // perguntas por dia (a cota grátis da Cloudflare é por dia)
+const IRIS_PERM = { pedidos_abertos: ['com', 'ped', 'exp'], pedido: ['com', 'ped', 'exp'], fila_pedidos: ['com', 'ped'], estoque_pra_venda: ['com', 'ped', 'exp', 'estoque'], fotos_pedido: ['ped', 'exp'],
+  ponto_dia: ['pontoadm'], faltas_semana: ['assid', 'pontoadm'], custo_producao: ['rel'], eficiencia: ['efic', 'rel'], producao_periodo: ['rel', 'efic'], apontamentos_estranhos: ['_admin'],
+  historico_sensio_resumo: ['_admin'], estoque: ['estoque'], movimentacoes_estoque: ['estoque'], buscar_itens: ['itens', 'estoque'], item_detalhe: ['itens', 'estoque'], defeitos: ['defeitos', 'qual'],
+  qualidade_cq: ['qual'], pcp_sugestao: ['pcp', 'ops'], producao_semana: ['sem', 'rel'] };
+async function iris(req, env, usuario, body) {
+  if (!env.AI) return { erro: 'A Iris ainda não está ligada (falta a IA da Cloudflare no Worker).' };
+  const DB = env.DB, hoje = hojeManaus();
+  await DB.prepare('create table if not exists iris_log (id integer primary key, data text default (datetime(\'now\')), usuario text, pergunta text, resposta text, ferramentas text)').run();
+  const n = await one(DB, "select count(*) n from iris_log where date(data, '-4 hours')=?", hoje);
+  if (n && n.n >= IRIS_LIMITE_DIA) return { erro: `Hoje já foram ${n.n} perguntas, o limite do dia. Amanhã eu volto.` };
+  const pode = f => usuario.admin || !IRIS_PERM[f] || IRIS_PERM[f].some(t => usuario.permissoes.includes(t));
+  const FS = FERRAMENTAS.filter(f => pode(f.name));
+  const tools = FS.map(f => ({ name: f.name, description: f.description.slice(0, 400), parameters: f.inputSchema && Object.keys(f.inputSchema.properties || {}).length ? f.inputSchema : { type: 'object', properties: {} } }));
+  const dia = new Date(hoje + 'T12:00:00Z').toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC' });
+  const sys = `Você é a Iris, assistente do Cerne, o sistema de produção da OMAMA (fábrica de móveis e peças de madeira em Manaus). Hoje é ${dia} (${hoje}). Quem pergunta: ${usuario.nome}.
+Regras:
+- Responda em português do Brasil, informal, CURTO e DIRETO: no máximo 5 linhas ou uma lista curta. Comece pela resposta, sem rodeio e sem repetir a pergunta.
+- Use as ferramentas pra buscar os dados. Nunca invente número, nome ou data: se a ferramenta não trouxer, diga que não achou.
+- Você só consulta: não cria, não muda e não apaga nada. Se pedirem pra mudar algo, diga em qual tela do Cerne se faz.
+- Datas no formato dd/mm. OP de retrabalho (RT) tem código 100000+n e se fala "RT n". "BF" = Bruta Flor (peças que não são banco). P.A. = estoque de produto acabado.`;
+  const hist = (Array.isArray(body.historico) ? body.historico : []).slice(-6).filter(m => m && ['user', 'assistant'].includes(m.role) && typeof m.content === 'string').map(m => ({ role: m.role, content: m.content.slice(0, 1500) }));
+  const pergunta = String(body.pergunta || '').trim().slice(0, 800);
+  if (!pergunta) return { erro: 'Escreve a pergunta.' };
+  const msgs = [{ role: 'system', content: sys }, ...hist, { role: 'user', content: pergunta }], usadas = [];
+  let resposta = '';
+  for (let volta = 0; volta < 4; volta++) {
+    const r = await env.AI.run(IRIS_MODELO, { messages: msgs, tools, max_tokens: 700, temperature: 0.2 });
+    const calls = (r && r.tool_calls) || [];
+    if (!calls.length) { resposta = String((r && r.response) || '').trim(); break; }
+    for (const c of calls.slice(0, 3)) {
+      const f = FS.find(x => x.name === c.name); let txt;
+      if (!f) txt = 'Ferramenta não existe.';
+      else { let args = c.arguments || {}; if (typeof args === 'string') { try { args = JSON.parse(args); } catch (e) { args = {}; } }
+        const rr = await app.fetch(new Request('https://interno' + f.path(args), { headers: { 'X-Codigo': env.CODIGO } }), env).catch(e => null);
+        txt = rr ? await rr.text() : 'erro ao consultar'; usadas.push(c.name); }
+      msgs.push({ role: 'assistant', content: JSON.stringify({ name: c.name, arguments: c.arguments || {} }) }, { role: 'tool', name: c.name, content: txt.length > 7000 ? txt.slice(0, 7000) + ' …(cortado)' : txt });
+    }
+  }
+  if (!resposta) resposta = 'Não consegui responder agora. Tenta perguntar de outro jeito.';
+  await DB.prepare('insert into iris_log(usuario, pergunta, resposta, ferramentas) values(?,?,?,?)').bind(usuario.nome, pergunta, resposta, usadas.join(',')).run();
+  return { resposta, ferramentas: usadas };
+}
 // 15/12/2026: base do custo (parâmetros, custo da hora da planilha ou do gasto real de Operações do último mês fechado, custo da madeira por peça).
 // Custo do bloco: o do cadastro do Sensio (item.custo, atualizado todo dia por blocosSensio); sem custo lá, o parâmetro bloco_A…F.
 async function custoBase(DB, de) {
@@ -2701,6 +2747,7 @@ const app = {
         const st = Object.entries(body || {}).filter(([k, v]) => /^[a-z_A-Z]+$/.test(k) && isFinite(Number(v))).map(([k, v]) => DB.prepare('insert or replace into custo_param(k, v) values(?,?)').bind(k, Number(v)));
         if (st.length) await DB.batch(st); return json(req, { ok: true });
       }
+      if (p === '/api/iris' && req.method === 'POST') return json(req, await iris(req, env, usuario, body).catch(e => ({ erro: 'A Iris deu erro: ' + (e && e.message) })));
       if (p === '/api/custos/blocos' && req.method === 'POST') { // busca agora o custo dos blocos no cadastro do Sensio (só admin)
         if (!usuario.admin) return json(req, { erro: 'Só o administrador' }, 403);
         return json(req, { ok: true, blocos: await blocosSensio(DB, env, true) });
