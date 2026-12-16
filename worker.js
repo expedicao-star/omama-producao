@@ -443,7 +443,17 @@ const IRIS_LIMITE_DIA = 80; // perguntas por dia (a cota grátis da Cloudflare �
 const IRIS_PERM = { pedidos_abertos: ['com', 'ped', 'exp'], pedido: ['com', 'ped', 'exp'], fila_pedidos: ['com', 'ped'], estoque_pra_venda: ['com', 'ped', 'exp', 'estoque'], fotos_pedido: ['ped', 'exp'],
   ponto_dia: ['pontoadm'], faltas_semana: ['assid', 'pontoadm'], custo_producao: ['rel'], eficiencia: ['efic', 'rel'], producao_periodo: ['rel', 'efic'], apontamentos_estranhos: ['_admin'],
   historico_sensio_resumo: ['_admin'], estoque: ['estoque'], movimentacoes_estoque: ['estoque'], buscar_itens: ['itens', 'estoque'], item_detalhe: ['itens', 'estoque'], defeitos: ['defeitos', 'qual'],
-  qualidade_cq: ['qual'], pcp_sugestao: ['pcp', 'ops'], producao_semana: ['sem', 'rel'] };
+  qualidade_cq: ['qual'], hoje: ['painel', 'com', 'ped', 'exp'], pcp_sugestao: ['pcp', 'ops'], producao_semana: ['sem', 'rel'] };
+// resultado grande demais: fica só com as linhas que citam palavras da pergunta (ex.: "curió", "sucupira"), depois corta
+const IRIS_STOP = new Set(['quantos', 'quantas', 'quais', 'qual', 'estao', 'esta', 'temos', 'agora', 'sobre', 'para', 'pelo', 'pela', 'cerne', 'onde', 'quem', 'como', 'tinha', 'existe']);
+function irisEnxuga(txt, pergunta, max) {
+  if (txt.length <= max) return txt;
+  try { let j = JSON.parse(txt); const pal = semAcento(pergunta).split(/[^a-z0-9]+/).filter(x => x.length >= 4 && !IRIS_STOP.has(x));
+    const filtra = a => { if (!pal.length) return a; const f = a.filter(x => { const s = semAcento(JSON.stringify(x)); return pal.filter(w => s.includes(w)).length >= Math.min(2, pal.length); }); return f.length ? f : a; };
+    if (Array.isArray(j)) j = filtra(j); else if (j && typeof j === 'object') for (const k of Object.keys(j)) if (Array.isArray(j[k]) && JSON.stringify(j[k]).length > max / 3) j[k] = filtra(j[k]);
+    const t = JSON.stringify(j); return t.length > max ? t.slice(0, max) + ' …(cortado)' : t;
+  } catch (e) { return txt.slice(0, max) + ' …(cortado)'; }
+}
 async function iris(req, env, usuario, body) {
   if (!env.AI) return { erro: 'A Iris ainda não está ligada (falta a IA da Cloudflare no Worker).' };
   const DB = env.DB, hoje = hojeManaus();
@@ -451,13 +461,14 @@ async function iris(req, env, usuario, body) {
   const n = await one(DB, "select count(*) n from iris_log where date(data, '-4 hours')=?", hoje);
   if (n && n.n >= IRIS_LIMITE_DIA) return { erro: `Hoje já foram ${n.n} perguntas, o limite do dia. Amanhã eu volto.` };
   const pode = f => usuario.admin || !IRIS_PERM[f] || IRIS_PERM[f].some(t => usuario.permissoes.includes(t));
-  const FS = FERRAMENTAS.filter(f => pode(f.name));
+  const FS = [{ name: 'hoje', description: 'Resumo do dia (o mais completo pra pedidos atrasados): pedidos atrasados (número, cliente, peças faltando, prazo), vencendo em 7 dias, prontos pra enviar, OPs esperando Controle de qualidade, OPs paradas há mais de 3 dias, quem está produzindo agora, finalizadas hoje.', inputSchema: { type: 'object', properties: {} }, path: () => '/api/hoje' }, ...FERRAMENTAS].filter(f => pode(f.name));
   const dia = new Date(hoje + 'T12:00:00Z').toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC' });
   const sys = `Você é a Iris, assistente do Cerne, o sistema de produção da OMAMA (fábrica de móveis e peças de madeira em Manaus). Hoje é ${dia} (${hoje}). Quem pergunta: ${usuario.nome}.
 Regras:
 - Responda em português do Brasil, informal, CURTO e DIRETO: no máximo 5 linhas ou uma lista curta. Comece pela resposta, sem rodeio e sem repetir a pergunta.
 - Use as ferramentas pra buscar os dados. Nunca invente número, nome ou data: se a ferramenta não trouxer, diga que não achou.
 - Você só consulta: não cria, não muda e não apaga nada. Se pedirem pra mudar algo, diga em qual tela do Cerne se faz.
+- Quando listar pedidos, mostre número, cliente e o essencial (dias de atraso ou prazo). Liste TODOS os que atendem, sem pular nenhum.
 - Datas no formato dd/mm. OP de retrabalho (RT) tem código 100000+n e se fala "RT n". "BF" = Bruta Flor (peças que não são banco). P.A. = estoque de produto acabado.`;
   const hist = (Array.isArray(body.historico) ? body.historico : []).slice(-6).filter(m => m && ['user', 'assistant'].includes(m.role) && typeof m.content === 'string').map(m => ({ role: m.role, content: m.content.slice(0, 1500) }));
   const pergunta = String(body.pergunta || '').trim().slice(0, 800);
@@ -465,7 +476,7 @@ Regras:
   // 1º passo: a IA escolhe quais consultas fazer (até 3); 2º: responde com os dados na mão (sem o protocolo de tool calling, que o modelo não segue bem)
   const lista = FS.map(f => `- ${f.name}(${Object.keys((f.inputSchema && f.inputSchema.properties) || {}).join(', ')}): ${f.description.slice(0, 220)}`).join('\n');
   const plano = await env.AI.run(IRIS_MODELO, { messages: [{ role: 'system', content: `Você escolhe quais consultas do Cerne fazer pra responder a pergunta. Hoje é ${hoje}. Consultas disponíveis:\n${lista}\n
-Dicas: pedidos atrasados, prazos e situação de pedido → fila_pedidos ou pedidos_abertos (um pedido específico → pedido com numero). Peça pronta/estoque pra vender → estoque_pra_venda. Onde está cada peça/OP → mapa_fabrica ou ops_abertas. Uma OP → op_detalhe. Quem trabalhou/produziu → producao_periodo ou eficiencia. Faltas → faltas_semana. Ponto de um dia → ponto_dia. Defeitos → defeitos. Resumo geral → resumo_fabrica.
+Dicas: pedidos atrasados, vencendo, prontos pra enviar, quem está produzindo, OPs paradas → hoje. Prazos e situação de pedido → fila_pedidos ou pedidos_abertos (um pedido específico → pedido com numero). Peça pronta/estoque pra vender → estoque_pra_venda. Onde está cada peça/OP → mapa_fabrica ou ops_abertas. Uma OP → op_detalhe. Quem trabalhou/produziu → producao_periodo ou eficiencia. Faltas → faltas_semana. Ponto de um dia → ponto_dia. Defeitos → defeitos. Resumo geral → resumo_fabrica.
 Responda SÓ com JSON: {"consultas":[{"nome":"...","args":{...}}]} (no máximo 3; lista vazia se não precisar de dado).` }, ...hist, { role: 'user', content: pergunta }], max_tokens: 300, temperature: 0 });
   let consultas = [];
   const raw = plano && plano.response !== undefined ? plano.response : plano;
@@ -476,7 +487,7 @@ Responda SÓ com JSON: {"consultas":[{"nome":"...","args":{...}}]} (no máximo 3
     const args = c.args && typeof c.args === 'object' ? c.args : {};
     const rr = await app.fetch(new Request('https://interno' + f.path(args), { headers: { 'X-Codigo': env.CODIGO } }), env).catch(() => null);
     const txt = rr ? await rr.text() : 'erro ao consultar'; usadas.push(f.name);
-    dados.push(`### ${f.name} ${JSON.stringify(args)}\n${txt.length > 9000 ? txt.slice(0, 9000) + ' …(cortado)' : txt}`);
+    dados.push(`### ${f.name} ${JSON.stringify(args)}\n${irisEnxuga(txt, pergunta, 9000)}`);
   }
   const r = await env.AI.run(IRIS_MODELO, { messages: [{ role: 'system', content: sys }, ...hist, { role: 'user', content: `${pergunta}\n\n---\nDados do Cerne agora (use só isto; se não tiver a resposta aqui, diga que não achou):\n${dados.join('\n\n') || '(nenhuma consulta feita)'}` }], max_tokens: 600, temperature: 0.2 });
   let resposta = String((r && r.response) || '').trim();
