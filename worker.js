@@ -457,10 +457,19 @@ async function refModelo(DB, item) {
   if (r.dados) return r.dados;
   try { const resp = await fetch(r.url); if (!resp.ok) return null; const b = new Uint8Array(await resp.arrayBuffer()); let bin = ''; for (let i = 0; i < b.length; i += 32768) bin += String.fromCharCode.apply(null, b.subarray(i, i + 32768)); const d = 'data:image/jpeg;base64,' + btoa(bin); if (d.length < 1500000) await DB.prepare('update modelo_ref set dados=? where chave=?').bind(d, k).run(); return d; } catch (_) { return null; }
 }
+// 18/12/2026: exemplos de cada classe que o Emanuel mandou (fotos reais de peças OMAMA já classificadas); vão junto no scan pra IA comparar
+const EXEMPLO_DDL = "create table if not exists classe_exemplo (id integer primary key, classe text not null, dados text not null, obs text, ativo int not null default 1, criado_em text default (datetime('now')))";
+async function exemplosClasse(DB, porClasse) {
+  await DB.prepare(EXEMPLO_DDL).run();
+  const l = await all(DB, 'select id, classe, dados, obs from classe_exemplo where ativo=1 order by random()');
+  const out = []; for (const c of ['A', 'B', 'C', 'D']) out.push(...l.filter(x => x.classe === c).slice(0, porClasse));
+  return out;
+}
 async function scanQualidade(env, fotos, item) {
   const ref = await refModelo(env.DB, item).catch(() => null);
-  const imgs = fotos.slice(0, ref ? 5 : 6);
-  const content = [{ type: 'text', text: `${SCAN_REGRA}\n\nPeça: ${item}. ${ref ? `A PRIMEIRA imagem é a foto de referência oficial do modelo (só pra comparar o formato; ela NÃO é a peça escaneada e a madeira pode ser outra). As outras ${imgs.length} são a peça escaneada, de vários lados.` : `São ${imgs.length} fotos da MESMA peça, de vários lados.`} Primeiro confira se as fotos mostram MESMO uma peça de madeira desse tipo (${item}); se for outra coisa (pote, embalagem, plástico, pessoa, tela, caixa) ou não der pra ver a peça, responda {"e_peca":false,"motivo":"o que aparece na foto"}. Se o formato da peça escaneada for claramente outro modelo${ref ? ' (diferente da referência)' : ''}, responda {"e_peca":false,"motivo":"parece outro modelo: ..."}. Se for a peça, procure rachaduras, remendos/massa, manchas e falhas de acabamento. Responda só um JSON, sem mais nada: {"e_peca":true,"classe":"A|B|C|D","motivo":"o que você viu, curto, em português","confianca":0-100}` }, ...(ref ? [ref] : []).concat(imgs).map(u => ({ type: 'image_url', image_url: { url: u } }))];
+  const ex = await exemplosClasse(env.DB, 1).catch(() => []);
+  const imgs = fotos.slice(0, Math.max(3, 8 - (ref ? 1 : 0) - ex.length));
+  const content = [{ type: 'text', text: `${SCAN_REGRA}\n\nPeça: ${item}. ${ref ? `A PRIMEIRA imagem é a foto de referência oficial do modelo (só pra comparar o formato; ela NÃO é a peça escaneada e a madeira pode ser outra). As outras ${imgs.length} são a peça escaneada, de vários lados.` : `São ${imgs.length} fotos da MESMA peça, de vários lados.`}${ex.length ? ` Depois ${ref ? 'da referência' : 'disso'} e ANTES da peça escaneada vêm ${ex.length} foto(s) de EXEMPLO de outras peças OMAMA já classificadas, nesta ordem: ${ex.map((e, i) => `exemplo ${i + 1} = classe ${e.classe}${e.obs ? ' (' + e.obs + ')' : ''}`).join('; ')}. Use os exemplos só pra calibrar o nível de defeito de cada classe.` : ''} Primeiro confira se as fotos mostram MESMO uma peça de madeira desse tipo (${item}); se for outra coisa (pote, embalagem, plástico, pessoa, tela, caixa) ou não der pra ver a peça, responda {"e_peca":false,"motivo":"o que aparece na foto"}. Se o formato da peça escaneada for claramente outro modelo${ref ? ' (diferente da referência)' : ''}, responda {"e_peca":false,"motivo":"parece outro modelo: ..."}. Se for a peça, procure rachaduras, remendos/massa, manchas e falhas de acabamento. Responda só um JSON, sem mais nada: {"e_peca":true,"classe":"A|B|C|D","motivo":"o que você viu, curto, em português","confianca":0-100}` }, ...(ref ? [ref] : []).concat(ex.map(e => e.dados), imgs).map(u => ({ type: 'image_url', image_url: { url: u } }))];
   const r = await env.AI.run(SCAN_MODELO, { messages: [{ role: 'user', content }], max_tokens: 300, temperature: 0.1 });
   const resp = r && r.response !== undefined ? r.response : r;
   const txt = typeof resp === 'string' ? resp : JSON.stringify(resp);
@@ -3184,6 +3193,18 @@ const app = {
           achou.push(k);
         }
         return json(req, { ok: true, produtos: prods.length, achou, faltou: MODELOS_REF.filter(k => !achou.includes(k)) });
+      }
+      if (p === '/api/qualidade/exemplos' && req.method === 'GET') {
+        await DB.prepare(EXEMPLO_DDL).run();
+        return json(req, await all(DB, 'select id, classe, obs, ativo, criado_em, length(dados) tam from classe_exemplo order by classe, id'));
+      }
+      if (p === '/api/qualidade/exemplos' && req.method === 'POST') {
+        if (!usuario.admin) return json(req, { erro: 'Só o administrador' }, 403);
+        if (!['A', 'B', 'C', 'D'].includes(body.classe)) return json(req, { erro: 'Classe A, B, C ou D' }, 400);
+        if (!String(body.dados || '').startsWith('data:image/jpeg;base64,') || body.dados.length > 600000) return json(req, { erro: 'Foto inválida ou grande demais' }, 400);
+        await DB.prepare(EXEMPLO_DDL).run();
+        const r = await DB.prepare('insert into classe_exemplo(classe, dados, obs) values(?,?,?)').bind(body.classe, body.dados, body.obs || null).run();
+        return json(req, { ok: true, id: r.meta.last_row_id });
       }
       if (p === '/api/qualidade/scan' && req.method === 'POST') {
         const o = await one(DB, 'select o.id, o.codigo, i.nome item from op o join item i on i.id=o.item_id where o.codigo=?', Number(body.codigo));
