@@ -449,11 +449,12 @@ D = não dá pra vender: muito rachada, muitos remendos, manchas muito desiguais
 Veio da madeira, nó pequeno firme e variação natural de cor NÃO são defeito.`;
 async function scanQualidade(env, fotos, item) {
   const imgs = fotos.slice(0, 6);
-  const content = [{ type: 'text', text: `${SCAN_REGRA}\n\nPeça: ${item}. São ${imgs.length} fotos da MESMA peça, de vários lados. Procure rachaduras, remendos/massa, manchas e falhas de acabamento. Responda só um JSON, sem mais nada: {"classe":"A|B|C|D","motivo":"o que você viu, curto, em português","confianca":0-100}` }, ...imgs.map(u => ({ type: 'image_url', image_url: { url: u } }))];
+  const content = [{ type: 'text', text: `${SCAN_REGRA}\n\nPeça: ${item}. São ${imgs.length} fotos da MESMA peça, de vários lados. Primeiro confira se as fotos mostram MESMO uma peça de madeira desse tipo (${item}); se for outra coisa (pote, embalagem, plástico, pessoa, tela, caixa) ou não der pra ver a peça, responda {"e_peca":false,"motivo":"o que aparece na foto"}. Se for a peça, procure rachaduras, remendos/massa, manchas e falhas de acabamento. Responda só um JSON, sem mais nada: {"e_peca":true,"classe":"A|B|C|D","motivo":"o que você viu, curto, em português","confianca":0-100}` }, ...imgs.map(u => ({ type: 'image_url', image_url: { url: u } }))];
   const r = await env.AI.run(SCAN_MODELO, { messages: [{ role: 'user', content }], max_tokens: 300, temperature: 0.1 });
   const resp = r && r.response !== undefined ? r.response : r;
   const txt = typeof resp === 'string' ? resp : JSON.stringify(resp);
   let j = null; try { j = resp && typeof resp === 'object' && resp.classe ? resp : JSON.parse((txt.match(/\{[\s\S]*\}/) || ['{}'])[0]); } catch (_) { j = null; }
+  if (j && (j.e_peca === false || j.e_peca === 'false')) return { classe: null, motivo: 'Não reconheci a peça nas fotos' + (j.motivo ? ': ' + String(j.motivo).slice(0, 200) : '') + '. Escaneie de novo, mostrando a peça.', confianca: null, bruto: txt.slice(0, 600) };
   const c = j && String(j.classe || '').trim().toUpperCase().slice(0, 1);
   return { classe: ['A', 'B', 'C', 'D'].includes(c) ? c : null, motivo: j && j.motivo ? String(j.motivo).slice(0, 300) : null, confianca: j && Number(j.confianca) || null, bruto: txt.slice(0, 600) };
 }
