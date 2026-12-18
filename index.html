@@ -174,9 +174,13 @@ const tenta = fn => async (...a) => { try { await fn(...a); } catch(e){ if(e.mes
 function modal(html){ $('#modal').innerHTML = html ? `<div class="modal" id="mbg"><div>${html}</div></div>` : ''; if(html) $('#mbg').onclick=e=>{ if(e.target.id==='mbg') modal(''); }; }
 function escolherClasse(o){ return new Promise(res=>{
   modal(`<div class="row" style="justify-content:space-between"><div><h2 style="margin:0">Controle de qualidade</h2><div style="font-weight:800;font-size:18px">${esc(o.item_nome||o.item||'')}</div><div class="mut">${o.codigo?nomeOp(o.codigo):''}</div></div><button class="btn sec sm" id="mx">Voltar</button></div>
-    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-top:14px">${['A','B','C','D'].map((c,i)=>`<button data-c="${i+1}" style="border:0;border-radius:16px;padding:22px 10px;background:${CLC[c][0]};color:#fff;font:inherit;cursor:pointer"><div style="font-size:46px;font-weight:800;line-height:1">${c}</div><div style="font-size:14px;font-weight:700;margin-top:6px">${esc(CLC[c][1])}</div><div style="font-size:12px;opacity:.9">${i<2?'venda':'brinde'}</div></button>`).join('')}</div>
+    <button data-c="9" class="btn" style="width:100%;margin-top:14px;min-height:60px;font-size:19px">🎥 Escanear a peça · a IA sugere a classe</button>
+    <div class="mut" style="text-align:center;margin:10px 0 0;font-size:13px">ou escolha direto:</div>
+    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-top:8px">${['A','B','C','D'].map((c,i)=>`<button data-c="${i+1}" style="border:0;border-radius:16px;padding:22px 10px;background:${CLC[c][0]};color:#fff;font:inherit;cursor:pointer"><div style="font-size:46px;font-weight:800;line-height:1">${c}</div><div style="font-size:14px;font-weight:700;margin-top:6px">${esc(CLC[c][1])}</div><div style="font-size:12px;opacity:.9">${i<2?'venda':'brinde'}</div></button>`).join('')}</div>
     <button data-c="5" class="btn bad" style="width:100%;margin-top:12px;padding:16px;font-size:17px">✕ Reprovada · vai pro Defeito e vira RT</button>`);
-  $('#mx').onclick=()=>{ modal(''); res(null); }; document.querySelectorAll('#modal [data-c]').forEach(b=>b.onclick=()=>{ modal(''); res(+b.dataset.c); });
+  $('#mx').onclick=()=>{ modal(''); res(null); }; document.querySelectorAll('#modal [data-c]').forEach(b=>b.onclick=async()=>{ modal('');
+    if(b.dataset.c==='9'){ const r=o.codigo?await scannerUI(o.codigo,1,o.item_nome||o.item):null; if(!r) return res(null); S.scanPend={...r,codigo:o.codigo}; return res('ABCD'.indexOf(r.classe)+1); }
+    S.scanPend=null; res(+b.dataset.c); });
 }); }
 function escolher(titulo, opcoes){ // opcoes: [{id,nome,sub}]
   return new Promise(res=>{
@@ -305,8 +309,10 @@ const acao = tenta(async (o, tipo, depois) => {
     if (!c) return;
     if (c===5) { registrarDefeito({op_codigo:o.codigo,item_id:o.item_id,item_nome:o.item_nome||o.item,setor_id:o.setor_id,depois}); return; }
     cq={classe:'ABCD'[c-1]};
+    if(S.scanPend&&S.scanPend.codigo===o.codigo) cq.scan_id=S.scanPend.scan_id;
   }
   await api(`/api/operacoes/${o.id}/${tipo}`, {funcionario_id, ...pausa, ...cq, ...reab});
+  if(cq.classe&&S.scanPend&&S.scanPend.codigo===o.codigo){ const sp=S.scanPend; S.scanPend=null; try{ const q=await api('/api/qualidade/op/'+o.codigo); const pc=(q.pecas||[])[0]; if(pc){ const ok=await salvaFotosScan(pc.id,o.codigo,1,sp.fotos); toast(`✓ Finalizada · classe ${cq.classe} · ${ok} fotos salvas`); depois(); return; } }catch(_){} }
   toast(cq.classe?'✓ Finalizada · classe '+cq.classe:{iniciar:'▶ Iniciada',pausar:'⏸ Pausada',finalizar:'✓ Finalizada',reabrir:'Reaberta'}[tipo]);
   depois();
 });
@@ -1476,16 +1482,17 @@ async function tQual(){
     $('#ql').querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>abrirQual(+b.dataset.c,tQual)); };
   $('#qb').oninput=e=>{S.qbusca=e.target.value; desenha();}; desenha();
 }
-// 18/12/2026: scanner do CQ — vídeo de até 20 s pela câmera, tira 10 fotos, a IA sugere a classe e a pessoa confirma ou troca; as fotos ficam salvas na peça
-const escanearPeca=tenta(async(codigo,numero,item,atual,depois)=>{
+// 18/12/2026: scanner do CQ — vídeo de até 20 s pela câmera, tira 10 fotos, a IA sugere a classe e a pessoa confirma ou troca.
+// scannerUI devolve {classe, fotos, scan_id} (ou null se cancelar). Usado ao finalizar o Controle de qualidade (entrada no P.A.) e na aba Qualidade.
+function scannerUI(codigo,numero,item){ return new Promise(res=>{ (async()=>{
   const DUR=20, N=10, fotos=[]; let stream=null, feito=false;
-  modal(`<div class="row" style="justify-content:space-between"><div><h2 style="margin:0">Escanear · OP ${codigo} · peça ${numero}</h2><div class="mut">${esc(item)}</div></div><button class="btn sec sm" id="scx">Cancelar</button></div>
+  modal(`<div class="row" style="justify-content:space-between"><div><h2 style="margin:0">Escanear · ${nomeOp(codigo)}${numero>1?' · peça '+numero:''}</h2><div class="mut">${esc(item||'')}</div></div><button class="btn sec sm" id="scx">Cancelar</button></div>
     <div style="position:relative;margin-top:10px;background:#000;border-radius:14px;overflow:hidden;min-height:200px"><video id="scv" playsinline muted autoplay style="width:100%;display:block;max-height:58vh;object-fit:cover"></video><div id="sct" style="position:absolute;top:10px;left:10px;background:#000a;color:#fff;padding:4px 12px;border-radius:8px;font-weight:800;font-size:20px"></div></div>
     <div id="scf" style="display:flex;gap:4px;margin-top:8px;overflow-x:auto"></div>
     <div id="scm" style="margin:10px 0" class="mut">Passe a câmera devagar por todos os lados da peça, com boa luz.</div>
     <button class="btn" id="scgo" style="width:100%;min-height:54px;font-size:18px">Começar · ${DUR} s</button>`);
   const fecha=()=>{ if(stream) stream.getTracks().forEach(t=>t.stop()); stream=null; };
-  $('#scx').onclick=()=>{ feito=true; fecha(); abrirQual(codigo,depois); };
+  $('#scx').onclick=()=>{ feito=true; fecha(); modal(''); res(null); };
   try{ stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}},audio:false}); }
   catch(e){ $('#scm').innerHTML='<b class="bad">Não consegui abrir a câmera.</b> Libere a câmera pro Cerne no navegador e tente de novo.'; $('#scgo').disabled=true; return; }
   const v=$('#scv'); v.srcObject=stream; await v.play().catch(()=>{});
@@ -1496,13 +1503,17 @@ const escanearPeca=tenta(async(codigo,numero,item,atual,depois)=>{
     const sug=r&&r.classe;
     $('#scm').className=''; $('#scm').innerHTML=`${sug?`<div style="display:flex;gap:14px;align-items:center"><span style="font-size:60px;font-weight:900;line-height:1;color:${CLC[sug][0]}">${sug}</span><div><b>Sugestão da IA</b><div>${esc(r.motivo||'')}</div>${r.confianca?`<div class="mut" style="font-size:12px">confiança ${Math.round(r.confianca)}%</div>`:''}</div></div>`:`<b class="midc">A IA não deu uma classe${r&&r.erro?': '+esc(r.erro):''}. Escolha você.</b>`}
       <div style="margin:14px 0 6px;font-weight:700">Qual é a classe? Confirme ou troque:</div><div style="display:flex;gap:8px">${['A','B','C','D'].map(c=>`<button class="btn" data-sc="${c}" title="${CLC[c][1]}" style="flex:1;min-height:58px;font-size:24px;font-weight:900;${c===sug?`background:${CLC[c][0]};color:#fff`:`background:${CLC[c][0]}1a;color:${CLC[c][0]}`}">${c}</button>`).join('')}</div>`;
-    document.querySelectorAll('#modal [data-sc]').forEach(b=>b.onclick=tenta(async()=>{ document.querySelectorAll('#modal [data-sc]').forEach(x=>x.disabled=true); const c=b.dataset.sc;
-      const s=await api(`/api/qualidade/op/${codigo}/${numero}`,{classe:c,resultado:atual.resultado||null,obs:atual.obs||'',scan_id:r&&r.scan_id});
-      let ok=0; for(const [i,u] of fotos.entries()){ try{ await api('/api/fotos',{qualidade_id:s.id,nome:`scan-${codigo}-${numero}-${i+1}.jpg`,dados:u}); ok++; }catch(_){} }
-      toast(`Peça ${numero}: ${c} · ${ok} foto${ok==1?'':'s'} salva${ok==1?'':'s'}`); abrirQual(codigo,depois); })); };
+    document.querySelectorAll('#modal [data-sc]').forEach(b=>b.onclick=()=>{ modal(''); res({classe:b.dataset.sc,fotos,scan_id:r&&r.scan_id,sugerida:sug}); }); };
   $('#scgo').onclick=()=>{ let t=0; $('#sct').textContent=DUR+' s'; tira();
     const iv=setInterval(()=>{ if(feito){ clearInterval(iv); return; } t++; $('#sct').textContent=Math.max(0,DUR-t)+' s'; if(t%2===0&&fotos.length<N) tira(); if(t>=DUR){ clearInterval(iv); fim(); } },1000);
     $('#scgo').textContent='Terminar agora'; $('#scgo').onclick=()=>{ clearInterval(iv); fim(); }; };
+})(); }); }
+const salvaFotosScan=async(qualidade_id,codigo,numero,fotos)=>{ let ok=0; for(const [i,u] of fotos.entries()){ try{ await api('/api/fotos',{qualidade_id,nome:`scan-${codigo}-${numero}-${i+1}.jpg`,dados:u}); ok++; }catch(_){} } return ok; };
+const escanearPeca=tenta(async(codigo,numero,item,atual,depois)=>{
+  const r=await scannerUI(codigo,numero,item); if(!r) return abrirQual(codigo,depois);
+  const s=await api(`/api/qualidade/op/${codigo}/${numero}`,{classe:r.classe,resultado:atual.resultado||null,obs:atual.obs||'',scan_id:r.scan_id});
+  const ok=await salvaFotosScan(s.id,codigo,numero,r.fotos);
+  toast(`Peça ${numero}: ${r.classe} · ${ok} foto${ok==1?'':'s'} salva${ok==1?'':'s'}`); abrirQual(codigo,depois);
 });
 const abrirQual=tenta(async(codigo,depois)=>{
   const o=await api('/api/qualidade/op/'+codigo), por={}; o.pecas.forEach(x=>por[x.numero]=x);
