@@ -447,9 +447,20 @@ B = vende, mas tem detalhe: rachadura reparada ou massa pequena, mancha pouco vi
 C = meio-termo: boa demais pra ser D e ruim demais pra ser B; defeito que se vê, mas a peça ainda serve.
 D = não dá pra vender: muito rachada, muitos remendos, manchas muito desiguais.
 Veio da madeira, nó pequeno firme e variação natural de cor NÃO são defeito.`;
+// 18/12/2026: foto de referência de cada modelo (foto oficial do site omamadesign.com), pra IA conferir se a peça escaneada é o modelo certo
+const MODELOS_REF = ['bem-te-vi', 'carcará', 'curió', 'juriti', 'tangará', 'serenata', 'buriti', 'canopique', 'eixo', 'selva', 'uacari', 'copaíba', 'harmonia', 'floresta', 'iracema', 'patauá', 'sussurro', 'fortaleza', 'frondosa', 'tucupi', 'jaci', 'pilão', 'tulipa'];
+const modeloDe = nome => { const n = String(nome || '').toLowerCase(); return MODELOS_REF.find(k => n.includes(k)) || null; };
+async function refModelo(DB, item) {
+  const k = modeloDe(item); if (!k) return null;
+  await DB.prepare("create table if not exists modelo_ref (chave text primary key, url text, titulo text, dados text, atualizado_em text default (datetime('now')))").run();
+  const r = await one(DB, 'select * from modelo_ref where chave=?', k); if (!r) return null;
+  if (r.dados) return r.dados;
+  try { const resp = await fetch(r.url); if (!resp.ok) return null; const b = new Uint8Array(await resp.arrayBuffer()); let bin = ''; for (let i = 0; i < b.length; i += 32768) bin += String.fromCharCode.apply(null, b.subarray(i, i + 32768)); const d = 'data:image/jpeg;base64,' + btoa(bin); if (d.length < 1500000) await DB.prepare('update modelo_ref set dados=? where chave=?').bind(d, k).run(); return d; } catch (_) { return null; }
+}
 async function scanQualidade(env, fotos, item) {
-  const imgs = fotos.slice(0, 6);
-  const content = [{ type: 'text', text: `${SCAN_REGRA}\n\nPeça: ${item}. São ${imgs.length} fotos da MESMA peça, de vários lados. Primeiro confira se as fotos mostram MESMO uma peça de madeira desse tipo (${item}); se for outra coisa (pote, embalagem, plástico, pessoa, tela, caixa) ou não der pra ver a peça, responda {"e_peca":false,"motivo":"o que aparece na foto"}. Se for a peça, procure rachaduras, remendos/massa, manchas e falhas de acabamento. Responda só um JSON, sem mais nada: {"e_peca":true,"classe":"A|B|C|D","motivo":"o que você viu, curto, em português","confianca":0-100}` }, ...imgs.map(u => ({ type: 'image_url', image_url: { url: u } }))];
+  const ref = await refModelo(env.DB, item).catch(() => null);
+  const imgs = fotos.slice(0, ref ? 5 : 6);
+  const content = [{ type: 'text', text: `${SCAN_REGRA}\n\nPeça: ${item}. ${ref ? `A PRIMEIRA imagem é a foto de referência oficial do modelo (só pra comparar o formato; ela NÃO é a peça escaneada e a madeira pode ser outra). As outras ${imgs.length} são a peça escaneada, de vários lados.` : `São ${imgs.length} fotos da MESMA peça, de vários lados.`} Primeiro confira se as fotos mostram MESMO uma peça de madeira desse tipo (${item}); se for outra coisa (pote, embalagem, plástico, pessoa, tela, caixa) ou não der pra ver a peça, responda {"e_peca":false,"motivo":"o que aparece na foto"}. Se o formato da peça escaneada for claramente outro modelo${ref ? ' (diferente da referência)' : ''}, responda {"e_peca":false,"motivo":"parece outro modelo: ..."}. Se for a peça, procure rachaduras, remendos/massa, manchas e falhas de acabamento. Responda só um JSON, sem mais nada: {"e_peca":true,"classe":"A|B|C|D","motivo":"o que você viu, curto, em português","confianca":0-100}` }, ...(ref ? [ref] : []).concat(imgs).map(u => ({ type: 'image_url', image_url: { url: u } }))];
   const r = await env.AI.run(SCAN_MODELO, { messages: [{ role: 'user', content }], max_tokens: 300, temperature: 0.1 });
   const resp = r && r.response !== undefined ? r.response : r;
   const txt = typeof resp === 'string' ? resp : JSON.stringify(resp);
@@ -3148,6 +3159,25 @@ const app = {
           all(DB, `select i.nome item, sum(q.classe='A') A, sum(q.classe='B') B, sum(q.classe='C') C, sum(q.classe='D') D, count(*) n
             from peca_qualidade q join op o on o.id=q.op_id join item i on i.id=o.item_id where q.criado_em between ? and ? and o.tipo<>'TESTE' group by i.id order by n desc limit 30`, de, ate)]);
         return json(req, { porClasse, porItem });
+      }
+      // 18/12/2026: busca no site a foto oficial de cada modelo (admin) e lista o que tem
+      if (p === '/api/modelo-ref' && req.method === 'GET') {
+        await DB.prepare("create table if not exists modelo_ref (chave text primary key, url text, titulo text, dados text, atualizado_em text default (datetime('now')))").run();
+        return json(req, { modelos: MODELOS_REF, refs: await all(DB, 'select chave, url, titulo, dados is not null tem_foto, atualizado_em from modelo_ref order by chave') });
+      }
+      if (p === '/api/modelo-ref/site' && req.method === 'POST') {
+        if (!usuario.admin) return json(req, { erro: 'Só o administrador' }, 403);
+        await DB.prepare("create table if not exists modelo_ref (chave text primary key, url text, titulo text, dados text, atualizado_em text default (datetime('now')))").run();
+        const prods = []; for (let pg = 1; pg <= 4; pg++) { const rr = await fetch(`https://omamadesign.com/products.json?limit=250&page=${pg}`, { headers: { 'user-agent': 'Mozilla/5.0 Cerne' } }); if (!rr.ok) break; const j = await rr.json(); if (!j.products || !j.products.length) break; prods.push(...j.products); }
+        const achou = [];
+        for (const k of MODELOS_REF) {
+          const c = prods.filter(x => String(x.title).toLowerCase().includes(k) && x.images && x.images.length);
+          const pr = c.find(x => /muirapiranga/i.test(x.title)) || c[0]; if (!pr) continue;
+          const img = pr.images[0].src, url = img + (img.includes('?') ? '&' : '?') + 'width=640';
+          await DB.prepare('insert into modelo_ref(chave, url, titulo, dados) values(?,?,?,null) on conflict(chave) do update set url=excluded.url, titulo=excluded.titulo, dados=null, atualizado_em=datetime(\'now\')').bind(k, url, pr.title).run();
+          achou.push(k);
+        }
+        return json(req, { ok: true, produtos: prods.length, achou, faltou: MODELOS_REF.filter(k => !achou.includes(k)) });
       }
       if (p === '/api/qualidade/scan' && req.method === 'POST') {
         const o = await one(DB, 'select o.id, o.codigo, i.nome item from op o join item i on i.id=o.item_id where o.codigo=?', Number(body.codigo));
