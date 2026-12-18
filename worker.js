@@ -438,6 +438,25 @@ async function padraoVivo(DB) {
 }
 // ---------- Iris (16/12/2026): assistente do Cerne. Responde perguntas com os dados ao vivo (as mesmas ferramentas do conector MCP),
 // só leitura, curto e direto. IA da Cloudflare (Workers AI, binding AI), sem chave de API. Cada pessoa só usa as ferramentas das telas que pode ver.
+// 18/12/2026: scanner do CQ — a IA olha as fotos da peça (tiradas do vídeo de ~20 s) e sugere a classe; quem escaneia confirma ou troca.
+// Cada confirmação fica em qual_scan (sugerida × final) pra medir o acerto e, mais pra frente, servir de exemplo/treino.
+const SCAN_MODELO = '@cf/meta/llama-4-scout-17b-16e-instruct';
+const SCAN_REGRA = `Classes do controle de qualidade da OMAMA (peças de madeira maciça amazônica feitas no torno: bancos, vasos, tigelas, bandejas):
+A = perfeita, pronta-entrega: sem rachadura, sem remendo/massa, sem mancha; é só embalar e enviar.
+B = vende, mas tem detalhe: rachadura reparada ou massa pequena, mancha pouco visível, um detalhe ou outro.
+C = meio-termo: boa demais pra ser D e ruim demais pra ser B; defeito que se vê, mas a peça ainda serve.
+D = não dá pra vender: muito rachada, muitos remendos, manchas muito desiguais.
+Veio da madeira, nó pequeno firme e variação natural de cor NÃO são defeito.`;
+async function scanQualidade(env, fotos, item) {
+  const imgs = fotos.slice(0, 6);
+  const content = [{ type: 'text', text: `${SCAN_REGRA}\n\nPeça: ${item}. São ${imgs.length} fotos da MESMA peça, de vários lados. Procure rachaduras, remendos/massa, manchas e falhas de acabamento. Responda só um JSON, sem mais nada: {"classe":"A|B|C|D","motivo":"o que você viu, curto, em português","confianca":0-100}` }, ...imgs.map(u => ({ type: 'image_url', image_url: { url: u } }))];
+  const r = await env.AI.run(SCAN_MODELO, { messages: [{ role: 'user', content }], max_tokens: 300, temperature: 0.1 });
+  const resp = r && r.response !== undefined ? r.response : r;
+  const txt = typeof resp === 'string' ? resp : JSON.stringify(resp);
+  let j = null; try { j = resp && typeof resp === 'object' && resp.classe ? resp : JSON.parse((txt.match(/\{[\s\S]*\}/) || ['{}'])[0]); } catch (_) { j = null; }
+  const c = j && String(j.classe || '').trim().toUpperCase().slice(0, 1);
+  return { classe: ['A', 'B', 'C', 'D'].includes(c) ? c : null, motivo: j && j.motivo ? String(j.motivo).slice(0, 300) : null, confianca: j && Number(j.confianca) || null, bruto: txt.slice(0, 600) };
+}
 const IRIS_MODELO = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
 const IRIS_LIMITE_DIA = 80; // perguntas por dia (a cota grátis da Cloudflare é por dia)
 const IRIS_PERM = { pedidos_abertos: ['com', 'ped', 'exp'], pedido: ['com', 'ped', 'exp'], fila_pedidos: ['com', 'ped'], estoque_pra_venda: ['com', 'ped', 'exp', 'estoque'], fotos_pedido: ['ped', 'exp'],
@@ -3128,6 +3147,17 @@ const app = {
             from peca_qualidade q join op o on o.id=q.op_id join item i on i.id=o.item_id where q.criado_em between ? and ? and o.tipo<>'TESTE' group by i.id order by n desc limit 30`, de, ate)]);
         return json(req, { porClasse, porItem });
       }
+      if (p === '/api/qualidade/scan' && req.method === 'POST') {
+        const o = await one(DB, 'select o.id, o.codigo, i.nome item from op o join item i on i.id=o.item_id where o.codigo=?', Number(body.codigo));
+        if (!o) return json(req, { erro: 'OP não encontrada' }, 404);
+        let fotos = Array.isArray(body.fotos) ? body.fotos.filter(f => String(f).startsWith('data:image/jpeg;base64,') && f.length < 1500000) : [];
+        if (!fotos.length && Array.isArray(body.foto_ids) && usuario.admin) { const ids = body.foto_ids.map(Number).filter(Boolean).slice(0, 6); if (ids.length) fotos = (await all(DB, `select dados from foto where id in (${ids.join(',')})`)).map(x => x.dados); }
+        if (!fotos.length) return json(req, { erro: 'Sem fotos pra analisar' }, 400);
+        await DB.prepare("create table if not exists qual_scan (id integer primary key, op_id int, numero int, sugerida text, motivo text, confianca real, final text, bruto text, usuario_nome text, criado_em text default (datetime('now')), confirmado_em text)").run();
+        let s; try { s = await scanQualidade(env, fotos, o.item); } catch (e) { return json(req, { erro: 'A IA não conseguiu analisar: ' + String(e && e.message || e).slice(0, 200) }, 502); }
+        const r = await DB.prepare('insert into qual_scan(op_id, numero, sugerida, motivo, confianca, bruto, usuario_nome) values(?,?,?,?,?,?,?)').bind(o.id, Number(body.numero) || 1, s.classe, s.motivo, s.confianca, s.bruto, usuario.nome || null).run();
+        return json(req, { scan_id: r.meta.last_row_id, classe: s.classe, motivo: s.motivo, confianca: s.confianca, bruto: usuario.admin ? s.bruto : undefined });
+      }
       if ((m = p.match(/^\/api\/qualidade\/op\/(\d+)$/)) && req.method === 'GET') {
         const o = await one(DB, `select o.id, o.codigo, o.qtd, o.status, o.finalizado_em, i.codigo item_codigo, i.nome item from op o join item i on i.id=o.item_id where o.codigo=?`, Number(m[1]));
         if (!o) return json(req, { erro: 'OP não encontrada' }, 404);
@@ -3143,6 +3173,7 @@ const app = {
         await DB.prepare(`insert into peca_qualidade(op_id, numero, classe, obs, resultado) values(?,?,?,?,?)
           on conflict(op_id, numero) do update set classe=excluded.classe, obs=excluded.obs, resultado=excluded.resultado, atualizado_em=datetime('now')`).bind(o.id, n, body.classe, body.obs || null, res).run();
         const r = await one(DB, 'select id from peca_qualidade where op_id=? and numero=?', o.id, n);
+        if (body.scan_id) await DB.prepare("update qual_scan set final=?, confirmado_em=datetime('now') where id=?").bind(body.classe, Number(body.scan_id)).run().catch(() => null);
         await evento(DB, o.id, `Qualidade: peça ${n} classificada ${body.classe}` + (res ? ` · ${res}` : '') + (body.obs ? ` (${body.obs})` : '')).run();
         return json(req, { ok: true, id: r.id });
       }
