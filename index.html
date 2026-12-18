@@ -174,7 +174,7 @@ const tenta = fn => async (...a) => { try { await fn(...a); } catch(e){ if(e.mes
 function modal(html){ $('#modal').innerHTML = html ? `<div class="modal" id="mbg"><div>${html}</div></div>` : ''; if(html) $('#mbg').onclick=e=>{ if(e.target.id==='mbg') modal(''); }; }
 function escolherClasse(o){ return new Promise(res=>{
   modal(`<div class="row" style="justify-content:space-between"><div><h2 style="margin:0">Controle de qualidade</h2><div style="font-weight:800;font-size:18px">${esc(o.item_nome||o.item||'')}</div><div class="mut">${o.codigo?nomeOp(o.codigo):''}</div></div><button class="btn sec sm" id="mx">Voltar</button></div>
-    <button data-c="9" class="btn" style="width:100%;margin-top:14px;min-height:60px;font-size:19px">🎥 Escanear a peça · a IA sugere a classe</button>
+    <button data-c="9" class="btn" style="width:100%;margin-top:14px;min-height:60px;font-size:19px">📷 Fotografar a peça · a IA sugere a classe</button>
     <div class="mut" style="text-align:center;margin:10px 0 0;font-size:13px">ou escolha direto:</div>
     <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-top:8px">${['A','B','C','D'].map((c,i)=>`<button data-c="${i+1}" style="border:0;border-radius:16px;padding:22px 10px;background:${CLC[c][0]};color:#fff;font:inherit;cursor:pointer"><div style="font-size:46px;font-weight:800;line-height:1">${c}</div><div style="font-size:14px;font-weight:700;margin-top:6px">${esc(CLC[c][1])}</div><div style="font-size:12px;opacity:.9">${i<2?'venda':'brinde'}</div></button>`).join('')}</div>
     <button data-c="5" class="btn bad" style="width:100%;margin-top:12px;padding:16px;font-size:17px">✕ Reprovada · vai pro Defeito e vira RT</button>`);
@@ -1485,28 +1485,29 @@ async function tQual(){
 // 18/12/2026: scanner do CQ — vídeo de até 20 s pela câmera, tira 10 fotos, a IA sugere a classe e a pessoa confirma ou troca.
 // scannerUI devolve {classe, fotos, scan_id} (ou null se cancelar). Usado ao finalizar o Controle de qualidade (entrada no P.A.) e na aba Qualidade.
 function scannerUI(codigo,numero,item){ return new Promise(res=>{ (async()=>{
-  const DUR=20, N=10, fotos=[]; let stream=null, feito=false;
-  modal(`<div class="row" style="justify-content:space-between"><div><h2 style="margin:0">Escanear · ${nomeOp(codigo)}${numero>1?' · peça '+numero:''}</h2><div class="mut">${esc(item||'')}</div></div><button class="btn sec sm" id="scx">Cancelar</button></div>
-    <div style="position:relative;margin-top:10px;background:#000;border-radius:14px;overflow:hidden;min-height:200px"><video id="scv" playsinline muted autoplay style="width:100%;display:block;max-height:58vh;object-fit:cover"></video><div id="sct" style="position:absolute;top:10px;left:10px;background:#000a;color:#fff;padding:4px 12px;border-radius:8px;font-weight:800;font-size:20px"></div></div>
-    <div id="scf" style="display:flex;gap:4px;margin-top:8px;overflow-x:auto"></div>
-    <div id="scm" style="margin:10px 0" class="mut">Passe a câmera devagar por todos os lados da peça, com boa luz.</div>
-    <button class="btn" id="scgo" style="width:100%;min-height:54px;font-size:18px">Começar · ${DUR} s</button>`);
+  const N=10, fotos=[]; let stream=null, feito=false;
+  modal(`<div class="row" style="justify-content:space-between"><div><h2 style="margin:0">Fotografar · ${nomeOp(codigo)}${numero>1?' · peça '+numero:''}</h2><div class="mut">${esc(item||'')}</div></div><button class="btn sec sm" id="scx">Cancelar</button></div>
+    <div style="position:relative;margin-top:10px;background:#000;border-radius:14px;overflow:hidden;min-height:200px"><video id="scv" playsinline muted autoplay style="width:100%;display:block;max-height:52vh;object-fit:cover"></video><div id="sct" style="position:absolute;inset:0;background:#fff;opacity:0;transition:opacity .15s;pointer-events:none"></div></div>
+    <div id="scf" style="display:flex;gap:6px;margin-top:8px;overflow-x:auto"></div>
+    <div id="scm" style="margin:10px 0" class="mut">Tire uma foto da peça inteira e fotos de perto de cada detalhe (rachadura, mancha, remendo). Boa luz.</div>
+    <div style="display:flex;gap:8px"><button class="btn" id="scgo" style="flex:2;min-height:58px;font-size:18px">📷 Tirar foto</button><button class="btn mid" id="scok" style="flex:1;min-height:58px;font-size:16px" disabled>Pronto · analisar</button></div>`);
   const fecha=()=>{ if(stream) stream.getTracks().forEach(t=>t.stop()); stream=null; };
   $('#scx').onclick=()=>{ feito=true; fecha(); modal(''); res(null); };
-  try{ stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}},audio:false}); }
+  try{ stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}},audio:false}); }
   catch(e){ $('#scm').innerHTML='<b class="bad">Não consegui abrir a câmera.</b> Libere a câmera pro Cerne no navegador e tente de novo.'; $('#scgo').disabled=true; return; }
   const v=$('#scv'); v.srcObject=stream; await v.play().catch(()=>{});
-  const tira=()=>{ if(!v.videoWidth) return; const s=Math.min(1,1024/Math.max(v.videoWidth,v.videoHeight)), c=document.createElement('canvas'); c.width=Math.round(v.videoWidth*s); c.height=Math.round(v.videoHeight*s); c.getContext('2d').drawImage(v,0,0,c.width,c.height); const u=c.toDataURL('image/jpeg',0.75); fotos.push(u); $('#scf').insertAdjacentHTML('beforeend',`<img src="${u}" style="height:48px;border-radius:6px;flex:none">`); };
-  const fim=async()=>{ if(feito) return; feito=true; if(!fotos.length) tira(); fecha(); $('#scgo').style.display='none'; $('#sct').textContent=''; v.parentElement.style.display='none'; $('#scm').innerHTML='<b>Analisando a peça…</b>';
-    const pick=fotos.length<=6?fotos:[0,1,2,3,4,5].map(i=>fotos[Math.round(i*(fotos.length-1)/5)]);
+  const mostra=()=>{ $('#scf').innerHTML=fotos.map((u,i)=>`<div style="position:relative;flex:none"><img src="${u}" style="height:64px;border-radius:6px;display:block"><button data-rm="${i}" title="Tirar esta foto" style="position:absolute;top:-4px;right:-4px;width:26px;height:26px;border-radius:50%;border:0;background:#000c;color:#fff;font-weight:900">×</button></div>`).join('');
+    document.querySelectorAll('#scf [data-rm]').forEach(x=>x.onclick=()=>{ fotos.splice(+x.dataset.rm,1); mostra(); });
+    $('#scok').disabled=!fotos.length; $('#scok').textContent=fotos.length?`Pronto · analisar (${fotos.length})`:'Pronto · analisar'; $('#scgo').disabled=fotos.length>=N; $('#scgo').textContent=fotos.length>=N?`Máximo ${N} fotos`:`📷 Tirar foto${fotos.length?' · '+(fotos.length+1):''}`; };
+  const tira=()=>{ if(!v.videoWidth||fotos.length>=N) return; const s=Math.min(1,1280/Math.max(v.videoWidth,v.videoHeight)), c=document.createElement('canvas'); c.width=Math.round(v.videoWidth*s); c.height=Math.round(v.videoHeight*s); c.getContext('2d').drawImage(v,0,0,c.width,c.height); fotos.push(c.toDataURL('image/jpeg',0.82)); const f=$('#sct'); f.style.opacity=.8; setTimeout(()=>f.style.opacity=0,120); mostra(); };
+  const fim=async()=>{ if(feito||!fotos.length) return; feito=true; fecha(); $('#scgo').parentElement.style.display='none'; v.parentElement.style.display='none'; $('#scf').style.display='none'; $('#scm').innerHTML='<b>Analisando a peça…</b>';
+    const pick=fotos.length<=7?fotos:[0,1,2,3,4,5,6].map(i=>fotos[Math.round(i*(fotos.length-1)/6)]);
     let r; try{ r=await api('/api/qualidade/scan',{codigo,numero,fotos:pick}); }catch(e){ r={erro:e.message}; }
     const sug=r&&r.classe;
     $('#scm').className=''; $('#scm').innerHTML=`${sug?`<div style="display:flex;gap:14px;align-items:center"><span style="font-size:60px;font-weight:900;line-height:1;color:${CLC[sug][0]}">${sug}</span><div><b>Sugestão da IA</b><div>${esc(r.motivo||'')}</div>${r.confianca?`<div class="mut" style="font-size:12px">confiança ${Math.round(r.confianca)}%</div>`:''}</div></div>`:`<b class="midc">${r&&r.motivo?esc(r.motivo):'A IA não deu uma classe'+(r&&r.erro?': '+esc(r.erro):'')+'. Escolha você.'}</b>`}
       <div style="margin:14px 0 6px;font-weight:700">Qual é a classe? Confirme ou troque:</div><div style="display:flex;gap:8px">${['A','B','C','D'].map(c=>`<button class="btn" data-sc="${c}" title="${CLC[c][1]}" style="flex:1;min-height:58px;font-size:24px;font-weight:900;${c===sug?`background:${CLC[c][0]};color:#fff`:`background:${CLC[c][0]}1a;color:${CLC[c][0]}`}">${c}</button>`).join('')}</div>`;
     document.querySelectorAll('#modal [data-sc]').forEach(b=>b.onclick=()=>{ modal(''); res({classe:b.dataset.sc,fotos,scan_id:r&&r.scan_id,sugerida:sug}); }); };
-  $('#scgo').onclick=()=>{ let t=0; $('#sct').textContent=DUR+' s'; tira();
-    const iv=setInterval(()=>{ if(feito){ clearInterval(iv); return; } t++; $('#sct').textContent=Math.max(0,DUR-t)+' s'; if(t%2===0&&fotos.length<N) tira(); if(t>=DUR){ clearInterval(iv); fim(); } },1000);
-    $('#scgo').textContent='Terminar agora'; $('#scgo').onclick=()=>{ clearInterval(iv); fim(); }; };
+  $('#scgo').onclick=tira; $('#scok').onclick=fim;
 })(); }); }
 const salvaFotosScan=async(qualidade_id,codigo,numero,fotos)=>{ let ok=0; for(const [i,u] of fotos.entries()){ try{ await api('/api/fotos',{qualidade_id,nome:`scan-${codigo}-${numero}-${i+1}.jpg`,dados:u}); ok++; }catch(_){} } return ok; };
 const escanearPeca=tenta(async(codigo,numero,item,atual,depois)=>{
@@ -1522,7 +1523,7 @@ const abrirQual=tenta(async(codigo,depois)=>{
       <td style="white-space:nowrap">${['A','B','C','D'].map(c=>`<button class="btn sm" data-n="${i}" data-cl="${c}" title="${CLC[c][1]}" style="min-width:42px;${x.classe===c?`background:${CLC[c][0]};color:#fff`:`background:${CLC[c][0]}1a;color:${CLC[c][0]}`}">${c}</button>`).join(' ')}</td>
       <td><select data-r="${i}" title="Resultado do CQ"><option value="">Resultado…</option>${[['aprovada','Aprovada'],['reprovada','Reprovada'],['retrabalho','Retrabalho']].map(([v,n])=>`<option value="${v}" ${x.resultado===v?'selected':''}>${n}</option>`).join('')}</select></td>
       <td style="width:100%"><input data-o="${i}" placeholder="Observação (opcional)" value="${esc(x.obs||'')}" style="width:100%"></td>
-      <td style="white-space:nowrap"><button class="btn mid sm" data-scan="${i}" title="Escanear a peça com a câmera: a IA sugere a classe e as fotos ficam salvas">🎥 Escanear</button> ${x.id?`<button class="btn sec sm" data-f="${x.id}" data-fn="${i}">📷 ${x.fotos||0}</button>`:''}</td></tr>`; }).join('')}</table></div>`);
+      <td style="white-space:nowrap"><button class="btn mid sm" data-scan="${i}" title="Fotografar a peça: a IA sugere a classe e as fotos ficam salvas">📷 Fotografar</button> ${x.id?`<button class="btn sec sm" data-f="${x.id}" data-fn="${i}">📷 ${x.fotos||0}</button>`:''}</td></tr>`; }).join('')}</table></div>`);
   document.querySelectorAll('#modal [data-scan]').forEach(b=>b.onclick=()=>escanearPeca(codigo,+b.dataset.scan,o.item,por[+b.dataset.scan]||{},depois));
   $('#mx').onclick=()=>{ modal(''); depois?depois():render(); };
   const salva=tenta(async(i,c)=>{ const r=$(`#modal [data-r="${i}"]`).value||null; await api(`/api/qualidade/op/${codigo}/${i}`,{classe:c,resultado:r,obs:$(`#modal [data-o="${i}"]`).value}); toast(`Peça ${i}: ${c}`+(r?' · '+r:'')); abrirQual(codigo,depois); });
