@@ -276,7 +276,7 @@ function menu(){
 }
 $('#hamb').onclick=()=>document.body.classList.toggle('menu');
 $('#sideBg').onclick=()=>document.body.classList.remove('menu');
-function render(){ if(!B) return; modal(''); if(!pode(S.tab)){ app.innerHTML='<div class="card vazio">Você ainda não tem acesso a nenhuma tela. Peça ao administrador para liberar em Permissões.</div>'; return; } ({perm:tPerm, painel:()=>tPainel(document.body.classList.contains('tv')), pcp:tPcp, ent:tEntrada, sem:tSemana, usu:tUsuarios, fila:tFila, ops:tOps, ped:tComercial, exp:tExped, itens:tItens, estoque:tEstoque, inv:tInvent, defeitos:tDefeitos, func:tFuncionarios, assid:tAssid, rel:tRel, efic:tEfic, qual:tQual, fin:tFin, cli:tClientes, ins:tInsumos, mapa:tMapa, apont:tApont, custo:tCusto, mp:tMP, hoje:tHoje, ponto:tPonto, pontoadm:tPontoAdm, com:tFilaPed, com_acomp:tComercial, orc:tOrc, precos:tPrecos, proj:tProjecao, com_est:tComercial, sep:tSep})[S.tab](); }
+function render(){ if(!B) return; modal(''); if(S.tab!=='painel'&&S.tab!=='ponto') document.body.classList.remove('tv'); if(!pode(S.tab)){ app.innerHTML='<div class="card vazio">Você ainda não tem acesso a nenhuma tela. Peça ao administrador para liberar em Permissões.</div>'; return; } ({perm:tPerm, painel:()=>tPainel(true), pcp:tPcp, ent:tEntrada, sem:tSemana, usu:tUsuarios, fila:tFila, ops:tOps, ped:tComercial, exp:tExped, itens:tItens, estoque:tEstoque, inv:tInvent, defeitos:tDefeitos, func:tFuncionarios, assid:tAssid, rel:tRel, efic:tEfic, qual:tQual, fin:tFin, cli:tClientes, ins:tInsumos, mapa:tMapa, apont:tApont, custo:tCusto, mp:tMP, hoje:tHoje, ponto:tPonto, pontoadm:tPontoAdm, com:tFilaPed, com_acomp:tComercial, orc:tOrc, precos:tPrecos, proj:tProjecao, com_est:tComercial, sep:tSep})[S.tab](); }
 setInterval(()=>{ $('#relogio').textContent=new Date().toLocaleString('pt-BR',{weekday:'short',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}); document.querySelectorAll('[data-tempo]').forEach(el=>{ const o=JSON.parse(el.dataset.tempo); el.textContent=dur(decorrido(o)); }); }, 15000);
 
 // ===== ações de operação (usadas na fila e na OP)
@@ -1803,9 +1803,9 @@ function tTV(d,ef,mp){
   S.tvIdx=(S.tvIdx||0)%slides.length;
   const mostra=()=>{ const [t,h]=slides[S.tvIdx];
     app.innerHTML=`<div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0;font-size:26px;letter-spacing:.02em">${t}</h2>
-      <div class="row" style="gap:14px"><span style="font-size:18px" class="mut">${new Date().toLocaleString('pt-BR',{weekday:'short',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}</span>${slides.map((_,i)=>`<span data-sl="${i}" style="cursor:pointer;display:inline-block;width:12px;height:12px;border-radius:6px;background:${i===S.tvIdx?'var(--amb)':'var(--line)'}"></span>`).join('')}<button class="btn sec sm" id="tv">Sair do modo TV</button></div></div><br>${h}`;
+      <div class="row" style="gap:14px"><span style="font-size:18px" class="mut">${new Date().toLocaleString('pt-BR',{weekday:'short',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}</span>${slides.map((_,i)=>`<span data-sl="${i}" style="cursor:pointer;display:inline-block;width:12px;height:12px;border-radius:6px;background:${i===S.tvIdx?'var(--amb)':'var(--line)'}"></span>`).join('')}<button class="btn sec sm" id="tv">Sair da TV</button></div></div><br>${h}`;
     app.querySelectorAll('[data-sl]').forEach(x=>x.onclick=()=>{ S.tvIdx=+x.dataset.sl; mostra(); });
-    $('#tv').onclick=()=>{ clearInterval(tvRot); clearInterval(tvTimer); document.body.classList.remove('tv'); if(document.fullscreenElement) document.exitFullscreen(); tPainel(false); }; };
+    $('#tv').onclick=()=>{ clearInterval(tvRot); clearInterval(tvTimer); document.body.classList.remove('tv'); if(document.fullscreenElement) document.exitFullscreen(); S.tab='hoje'; ls.set('aba','hoje'); menu(); render(); }; };
   mostra();
   tvRot=setInterval(()=>{ if(S.tab!=='painel'||!document.body.classList.contains('tv')){ clearInterval(tvRot); return; } if($('#mbg')) return; S.tvIdx=(S.tvIdx+1)%slides.length; mostra(); },15000);
   clearInterval(tvTimer); tvTimer=setInterval(()=>{ if(S.tab==='painel'&&document.body.classList.contains('tv')&&!$('#mbg')) tPainel(true); else clearInterval(tvTimer); },60000);
@@ -1816,7 +1816,7 @@ async function tPainel(tv){
   d.pedAtras=hd?hd.atrasados.length:0; d.pedVenc=hd?hd.vencendo.length:0;
   const bgE=p=>p===null?'var(--line)':p>=100?'#2e9e5b':p>=80?'#d89a1c':'#d14343';
   const prod=d.agoraProd||[], efl=ef?ef.lista.filter(f=>f.dias):[], maxEf=Math.max(130,...efl.map(f=>f.eficiencia||0));
-  if(tv) return tTV(d,ef,mp);
+  if(tv){ document.body.classList.add('tv'); return tTV(d,ef,mp); } // 18/12/2026: Painel = só a TV da fábrica; a gestão fica na Hoje
   const k=(n,t,c,h)=>`<div class="card" style="text-align:center"><div style="font-size:34px;font-weight:800;color:${c||'var(--amb)'}">${n}</div><div class="mut">${t}</div>${h?`<div class="dica">${h}</div>`:''}</div>`;
   const maxE=Math.max(1,...d.estagios.map(e=>e.pecas));
   const ST={falta_injustificada:'falta',falta_justificada:'falta justificada',atestado:'atestado',atraso:'atraso',atraso_justificado:'atraso justificado',folga:'folga/férias'};
