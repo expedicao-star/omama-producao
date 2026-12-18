@@ -3168,6 +3168,12 @@ const app = {
       if (p === '/api/modelo-ref/site' && req.method === 'POST') {
         if (!usuario.admin) return json(req, { erro: 'Só o administrador' }, 403);
         await DB.prepare("create table if not exists modelo_ref (chave text primary key, url text, titulo text, dados text, atualizado_em text default (datetime('now')))").run();
+        // o site às vezes bloqueia o worker; aí o Cerne manda a lista pronta (chave, url, titulo) lida pelo navegador
+        if (Array.isArray(body.lista) && body.lista.length) {
+          const ok = [];
+          for (const x of body.lista.slice(0, 60)) { if (!MODELOS_REF.includes(x.chave) || !/^https:\/\/cdn\.shopify\.com\//.test(String(x.url))) continue; await DB.prepare("insert into modelo_ref(chave, url, titulo, dados) values(?,?,?,null) on conflict(chave) do update set url=excluded.url, titulo=excluded.titulo, dados=null, atualizado_em=datetime('now')").bind(x.chave, String(x.url), String(x.titulo || '').slice(0, 120)).run(); ok.push(x.chave); }
+          return json(req, { ok: true, achou: ok, faltou: MODELOS_REF.filter(k => !ok.includes(k)) });
+        }
         const prods = []; for (let pg = 1; pg <= 4; pg++) { const rr = await fetch(`https://omamadesign.com/products.json?limit=250&page=${pg}`, { headers: { 'user-agent': 'Mozilla/5.0 Cerne' } }); if (!rr.ok) break; const j = await rr.json(); if (!j.products || !j.products.length) break; prods.push(...j.products); }
         const achou = [];
         for (const k of MODELOS_REF) {
