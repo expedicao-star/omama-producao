@@ -469,13 +469,13 @@ async function exemplosClasse(DB, porClasse) {
 // só confere se as fotos mostram mesmo uma peça de madeira do modelo. Se não der pra confirmar, não sugere classe.
 async function scanConfere(env, fotos, item, ref) {
   const imgs = fotos.slice(0, 4);
-  const txt0 = `Olhe ${ref ? 'a PRIMEIRA imagem (foto de referência do produto) e depois as outras ' + imgs.length : 'estas ' + imgs.length + ' imagens'}. Descreva com honestidade o objeto que aparece nas fotos escaneadas: do que é feito (madeira, vidro, plástico, metal, cerâmica, tecido...), cor e formato. Não suponha nada: se for vidro transparente, tampa colorida, plástico, embalagem, mão vazia, tela ou parede, diga isso. Depois responda se é uma peça de MADEIRA maciça torneada do tipo "${item}"${ref ? ' com formato parecido com o da referência' : ''}. Responda só um JSON: {"o_que_e":"descrição curta em português","material":"madeira|vidro|plastico|metal|ceramica|outro","e_peca":true|false}`;
-  const content = [{ type: 'text', text: txt0 }, ...(ref ? [ref] : []).concat(imgs).map(u => ({ type: 'image_url', image_url: { url: u } }))];
+  const txt0 = `Estas ${imgs.length} fotos mostram o mesmo objeto. Diga com honestidade o que é e de que material é feito o objeto principal (madeira, vidro, plástico, metal, cerâmica, tecido...). Não suponha nada: se for vidro transparente, pote, tampa colorida, plástico, embalagem, mão vazia, tela ou parede, diga isso. Responda só um JSON, sem texto antes: {"o_que_e":"descrição curta em português","material":"madeira|vidro|plastico|metal|ceramica|outro"}`;
+  const content = [{ type: 'text', text: txt0 }, ...imgs.map(u => ({ type: 'image_url', image_url: { url: u } }))];
   const r = await env.AI.run(SCAN_MODELO, { messages: [{ role: 'user', content }], max_tokens: 200, temperature: 0 });
   const resp = r && r.response !== undefined ? r.response : r;
   const txt = typeof resp === 'string' ? resp : JSON.stringify(resp);
   let j = null; try { j = resp && typeof resp === 'object' && resp.material ? resp : JSON.parse((txt.match(/\{[\s\S]*\}/) || ['{}'])[0]); } catch (_) { j = null; }
-  const ok = !!j && (j.e_peca === true || j.e_peca === 'true') && String(j.material || '').toLowerCase().startsWith('madeira');
+  const ok = !!j && String(j.material || '').toLowerCase().startsWith('madeira');
   return { ok, o_que_e: j && j.o_que_e ? String(j.o_que_e).slice(0, 200) : null, bruto: txt.slice(0, 400) };
 }
 async function scanQualidade(env, fotos, item) {
