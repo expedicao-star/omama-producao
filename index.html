@@ -1648,26 +1648,26 @@ function avisos(d){ if(!d) return; S.hojeD=d;
 }
 function iniciarAvisos(){ if(!pode('hoje')) return; const f=()=>api('/api/hoje').then(avisos).catch(()=>{}); f(); clearInterval(S.avT); S.avT=setInterval(f,180000); }
 async function tHoje(){
-  app.innerHTML=`<div class="row" style="justify-content:space-between"><h2 style="margin:0">Hoje · ${new Date().toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long'})}</h2><span class="mut" style="font-size:12px">atualiza sozinho a cada minuto</span></div><div id="hj" class="vazio">Carregando…</div>`;
+  app.innerHTML=`<div id="hj" class="vazio">Carregando…</div>`;
   const d=await api('/api/hoje'); avisos(d); if(S.tab!=='hoje') return;
-  const caixa=(t,v,s,c)=>`<div class="card" style="padding:10px 14px;margin:0"><div class="mut" style="font-size:12px">${t}</div><div style="font-size:28px;font-weight:800;line-height:1.2${c?';color:'+c:''}">${v}</div><div class="mut" style="font-size:12px">${s}</div></div>`;
-  const dias=s=>{ const n=diasAte(s); return n<0?`${-n} dia${n<-1?'s':''} atrasado`:n===0?'vence hoje':`em ${n} dia${n>1?'s':''}`; };
-  const lin=(t,s,attr)=>`<div ${attr||''} style="display:flex;gap:10px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line);cursor:pointer"><div style="flex:1;min-width:0">${t}</div><span class="mut" style="font-size:12px;text-align:right;white-space:nowrap">${s}</span></div>`;
-  const bloco=(tit,cor,L,vz)=>`<div class="card" style="margin:0;border-top:4px solid ${cor}"><div class="row" style="justify-content:space-between"><b>${tit}</b><span class="mut">${L.length}</span></div>${L.length?L.slice(0,6).join('')+(L.length>6?`<details><summary class="mut" style="padding:6px 0;cursor:pointer">+ ${L.length-6} mais</summary>${L.slice(6).join('')}</details>`:''):`<div class="mut" style="padding:8px 0">${vz}</div>`}</div>`;
-  const op=o=>`<b>${esc(o.item)}</b><div class="mut" style="font-size:12px">${nomeOp(o.codigo)} · ${esc(o.etapa)}${o.pedido?' · Pedido '+esc(o.pedido):''}${o.funcionario?' · '+esc(o.funcionario):''}</div>`;
+  // 18/12/2026: Hoje enxuta (regras de UX): só o que pede ação, urgente em cima, bloco vazio some, sem frase explicando número
+  const diasDe=s=>Math.max(0,Math.round((Date.now()-new Date(String(s).replace(' ','T')+'Z'))/864e5));
+  const L=(t,s,cor,attr)=>`<div ${attr||''} style="display:flex;justify-content:space-between;gap:12px;align-items:center;min-height:44px;border-top:1px solid var(--line);cursor:pointer"><span style="min-width:0">${t}</span><span class="mut" style="white-space:nowrap;text-align:right${cor?';color:'+cor+';font-weight:600':''}">${s}</span></div>`;
+  const bloco=(tit,cor,linhas)=>linhas.length?`<div class="card" style="padding:14px 18px;margin:0 0 12px"><div style="display:flex;align-items:baseline;gap:10px;margin-bottom:4px"><b style="font-size:17px">${tit}</b><span style="background:${cor};color:#fff;border-radius:10px;padding:1px 9px;font-size:13px;font-weight:700">${linhas.length}</span></div>${linhas.slice(0,6).join('')}${linhas.length>6?`<details><summary class="mut" style="padding:8px 0;cursor:pointer">+ ${linhas.length-6} mais</summary>${linhas.slice(6).join('')}</details>`:''}</div>`:'';
+  const ped=x=>`<b>${esc(x.numero)}</b> · ${esc(x.cliente||'')}`;
+  const cqVelha=d.cq.length?Math.max(...d.cq.map(o=>o.ult?diasDe(o.ult):0)):0;
+  const nada=!d.embaladas.length&&!d.atrasados.length&&!d.vencendo.length&&!d.cq.length&&!d.paradas.length&&!d.produzindo.length;
   $('#hj').className='';
-  $('#hj').innerHTML=`<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:10px 0">
-      ${caixa('Pedidos atrasados',d.atrasados.length,`${d.atrasados.reduce((s,x)=>s+x.faltam,0)} peças faltando<div class="dica">Pedidos com prazo vencido e peça ainda não enviada.</div>`,d.atrasados.length?'#d33a3a':'#2f9e5b')}
-      ${caixa('Vencem em 7 dias',d.vencendo.length,'pedidos<div class="dica">Prazo nos próximos 7 dias e peça ainda não enviada.</div>',d.vencendo.length?'#d49a1f':null)}
-      ${caixa('Produzindo agora',d.produzindo.length,`de ${d.abertas} OPs abertas<div class="dica">Etapas com alguém trabalhando neste momento (iniciadas e não pausadas).</div>`,'#2f9e5b')}
-      ${caixa('Finalizadas hoje',fmt(d.finalizadas.q),`${d.finalizadas.n} OPs · entraram no P.A.<div class="dica">Peças que terminaram todas as etapas hoje (inclui retrabalho).</div>`)}</div>
-    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:10px">
-      ${bloco('Pedidos atrasados','#d33a3a',d.atrasados.map(x=>lin(`<b>${esc(x.numero)}</b> · ${esc(x.cliente||'')}`,`${x.faltam} pç · ${dias(x.prazo)}`,`data-ped="${esc(x.numero)}"`)),'Nenhum pedido atrasado.')}
-      ${bloco('Vencem nesta semana','#d49a1f',d.vencendo.map(x=>lin(`<b>${esc(x.numero)}</b> · ${esc(x.cliente||'')}`,`${x.faltam} pç · ${dias(x.prazo)}`,`data-ped="${esc(x.numero)}"`)),'Nada vencendo nos próximos 7 dias.')}
-      ${bloco('Prontos pra enviar','#2f9e5b',d.embaladas.map(x=>lin(`<b>${esc(x.numero)}</b> · ${esc(x.cliente||'')}`,`${fmt(x.n)} embalada${x.n>1?'s':''}`,`data-exp="${esc(x.numero)}"`)),'Nada embalado esperando envio.')}
-      ${bloco('Esperando Controle de qualidade','#2f6fd1',d.cq.map(o=>lin(op(o),'',`data-op="${o.codigo}"`)),'Nenhuma peça esperando.')}
-      ${bloco('Paradas há mais de 3 dias','#d33a3a',d.paradas.map(o=>lin(op(o),o.ult?brData(o.ult):'',`data-op="${o.codigo}"`)),'Nenhuma OP parada.')}
-      ${bloco('Produzindo agora','#2f9e5b',d.produzindo.map(o=>lin(op(o),'',`data-op="${o.codigo}"`)),'Ninguém produzindo agora.')}</div>`;
+  $('#hj').innerHTML=`<div style="max-width:760px">
+    <div class="mut" style="font-size:15px;margin:2px 0 16px">${new Date().toLocaleDateString('pt-BR',{weekday:'long',day:'2-digit',month:'2-digit'})} · ${fmt(d.finalizadas.q)} peça${d.finalizadas.q==1?'':'s'} pronta${d.finalizadas.q==1?'':'s'} hoje · ${d.abertas} OPs abertas</div>
+    ${bloco('Pronto pra enviar','#2f9e5b',d.embaladas.map(x=>L(ped(x),`${fmt(x.n)} embalada${x.n>1?'s':''}`,'',`data-exp="${esc(x.numero)}"`)))}
+    ${bloco('Atrasados','#d33a3a',d.atrasados.map(x=>L(ped(x),`${-diasAte(x.prazo)} dia${-diasAte(x.prazo)>1?'s':''} · falta${x.faltam>1?'m':''} ${x.faltam}`,'#d33a3a',`data-ped="${esc(x.numero)}"`)))}
+    ${bloco('Vence esta semana','#d49a1f',d.vencendo.map(x=>{ const n=diasAte(x.prazo); return L(ped(x),n<=0?'hoje':`em ${n} dia${n>1?'s':''}`,n<=0?'#d49a1f':'',`data-ped="${esc(x.numero)}"`); }))}
+    ${d.cq.length?`<div class="card" style="padding:14px 18px;margin:0 0 12px"><div style="display:flex;align-items:baseline;gap:10px;margin-bottom:4px"><b style="font-size:17px">Esperando controle de qualidade</b><span style="background:#7b3fb8;color:#fff;border-radius:10px;padding:1px 9px;font-size:13px;font-weight:700">${d.cq.length}</span></div>${L(`${d.cq.length} peça${d.cq.length>1?'s':''} pra classificar`,`a mais antiga há ${cqVelha} dia${cqVelha==1?'':'s'}`,cqVelha>3?'#d33a3a':'','data-cq="1"')}</div>`:''}
+    ${bloco('Parada há mais de 3 dias','#666',d.paradas.map(o=>L(`<b>${esc(o.item)}</b>`,`${nomeOp(o.codigo)} · ${esc(o.etapa)}${o.ult?' · '+diasDe(o.ult)+' dias':''}`,'',`data-op="${o.codigo}"`)))}
+    ${bloco('Produzindo agora','#2f6fd1',d.produzindo.map(o=>L(`<b>${esc(o.item)}</b>`,`${esc(o.etapa)}${o.funcionario?' · '+esc(o.funcionario):''}`,'',`data-op="${o.codigo}"`)))}
+    ${nada?'<div class="card vazio">Tudo em dia: nada atrasado, nada esperando.</div>':''}</div>`;
+  $('#hj').querySelectorAll('[data-cq]').forEach(x=>x.onclick=()=>{ S.tab='qual'; ls.set('aba','qual'); menu(); render(); });
   $('#hj').querySelectorAll('[data-ped]').forEach(x=>x.onclick=()=>abrirPedido(x.dataset.ped));
   $('#hj').querySelectorAll('[data-exp]').forEach(x=>x.onclick=()=>abrirExp(x.dataset.exp));
   $('#hj').querySelectorAll('[data-op]').forEach(x=>x.onclick=()=>abrirOp(+x.dataset.op));
