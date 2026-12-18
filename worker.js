@@ -2011,6 +2011,7 @@ const app = {
           for (let n = 1; n <= npc; n++) st.push(DB.prepare(`insert into peca_qualidade(op_id, numero, classe, obs, resultado) values(?,?,?,?,'aprovada')
             on conflict(op_id, numero) do update set classe=excluded.classe, obs=excluded.obs, resultado=excluded.resultado, atualizado_em=datetime('now')`).bind(oo.op_id, n, body.classe, body.obs || null));
           st.push(evento(DB, oo.op_id, `Qualidade: classe ${body.classe} no controle de qualidade (${body.classe < 'C' ? 'venda' : 'brinde'})`));
+          if (body.scan_id) st.push(DB.prepare("update qual_scan set final=?, confirmado_em=datetime('now') where id=?").bind(body.classe, Number(body.scan_id)));
           await DB.batch(st);
         }
         return json(req, { ok: true });
