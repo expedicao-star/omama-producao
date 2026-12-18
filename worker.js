@@ -465,8 +465,23 @@ async function exemplosClasse(DB, porClasse) {
   const out = []; for (const c of ['A', 'B', 'C', 'D']) out.push(...l.filter(x => x.classe === c).slice(0, porClasse));
   return out;
 }
+// 18/12/2026: 1º passo separado, sem os exemplos de classe (com eles a IA copiava o exemplo B até pra um pote de vidro):
+// só confere se as fotos mostram mesmo uma peça de madeira do modelo. Se não der pra confirmar, não sugere classe.
+async function scanConfere(env, fotos, item, ref) {
+  const imgs = fotos.slice(0, 4);
+  const txt0 = `Olhe ${ref ? 'a PRIMEIRA imagem (foto de referência do produto) e depois as outras ' + imgs.length : 'estas ' + imgs.length + ' imagens'}. Descreva com honestidade o objeto que aparece nas fotos escaneadas: do que é feito (madeira, vidro, plástico, metal, cerâmica, tecido...), cor e formato. Não suponha nada: se for vidro transparente, tampa colorida, plástico, embalagem, mão vazia, tela ou parede, diga isso. Depois responda se é uma peça de MADEIRA maciça torneada do tipo "${item}"${ref ? ' com formato parecido com o da referência' : ''}. Responda só um JSON: {"o_que_e":"descrição curta em português","material":"madeira|vidro|plastico|metal|ceramica|outro","e_peca":true|false}`;
+  const content = [{ type: 'text', text: txt0 }, ...(ref ? [ref] : []).concat(imgs).map(u => ({ type: 'image_url', image_url: { url: u } }))];
+  const r = await env.AI.run(SCAN_MODELO, { messages: [{ role: 'user', content }], max_tokens: 200, temperature: 0 });
+  const resp = r && r.response !== undefined ? r.response : r;
+  const txt = typeof resp === 'string' ? resp : JSON.stringify(resp);
+  let j = null; try { j = resp && typeof resp === 'object' && resp.material ? resp : JSON.parse((txt.match(/\{[\s\S]*\}/) || ['{}'])[0]); } catch (_) { j = null; }
+  const ok = !!j && (j.e_peca === true || j.e_peca === 'true') && String(j.material || '').toLowerCase().startsWith('madeira');
+  return { ok, o_que_e: j && j.o_que_e ? String(j.o_que_e).slice(0, 200) : null, bruto: txt.slice(0, 400) };
+}
 async function scanQualidade(env, fotos, item) {
   const ref = await refModelo(env.DB, item).catch(() => null);
+  const conf = await scanConfere(env, fotos, item, ref);
+  if (!conf.ok) return { classe: null, motivo: 'Não reconheci a peça nas fotos' + (conf.o_que_e ? ': ' + conf.o_que_e : '') + '. Escaneie de novo, mostrando a peça.', confianca: null, bruto: 'confere: ' + conf.bruto };
   const ex = await exemplosClasse(env.DB, 1).catch(() => []);
   const imgs = fotos.slice(0, Math.max(3, 8 - (ref ? 1 : 0) - ex.length));
   const content = [{ type: 'text', text: `${SCAN_REGRA}\n\nPeça: ${item}. ${ref ? `A PRIMEIRA imagem é a foto de referência oficial do modelo (só pra comparar o formato; ela NÃO é a peça escaneada e a madeira pode ser outra). As outras ${imgs.length} são a peça escaneada, de vários lados.` : `São ${imgs.length} fotos da MESMA peça, de vários lados.`}${ex.length ? ` Depois ${ref ? 'da referência' : 'disso'} e ANTES da peça escaneada vêm ${ex.length} foto(s) de EXEMPLO de outras peças OMAMA já classificadas, nesta ordem: ${ex.map((e, i) => `exemplo ${i + 1} = classe ${e.classe}${e.obs ? ' (' + e.obs + ')' : ''}`).join('; ')}. Use os exemplos só pra calibrar o nível de defeito de cada classe.` : ''} Primeiro confira se as fotos mostram MESMO uma peça de madeira desse tipo (${item}); se for outra coisa (pote, embalagem, plástico, pessoa, tela, caixa) ou não der pra ver a peça, responda {"e_peca":false,"motivo":"o que aparece na foto"}. Se o formato da peça escaneada for claramente outro modelo${ref ? ' (diferente da referência)' : ''}, responda {"e_peca":false,"motivo":"parece outro modelo: ..."}. Se for a peça, procure rachaduras, remendos/massa, manchas e falhas de acabamento. Responda só um JSON, sem mais nada: {"e_peca":true,"classe":"A|B|C|D","motivo":"o que você viu, curto, em português","confianca":0-100}` }, ...(ref ? [ref] : []).concat(ex.map(e => e.dados), imgs).map(u => ({ type: 'image_url', image_url: { url: u } }))];
