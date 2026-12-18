@@ -1983,6 +1983,23 @@ const app = {
         return json(req, { ok: true });
       }
       // ---------- operações (iniciar / pausar / finalizar)
+      // 18/12/2026: reabrir o controle de qualidade de uma OP finalizada sem querer (só admin): tira a peça do P.A., volta o CQ pra pendente
+      if ((m = p.match(/^\/api\/ops\/(\d+)\/reabrir-cq$/)) && req.method === 'POST') {
+        if (!usuario.admin) return json(req, { erro: 'Só admin reabre OP finalizada' }, 403);
+        const op = await one(DB, 'select * from op where codigo=?', Number(m[1]));
+        if (!op || op.status !== 'finalizada' || op.tipo !== 'OP') return json(req, { erro: 'Só reabre OP finalizada' }, 400);
+        const motivo = String(body.motivo || '').trim(); if (!motivo) return json(req, { erro: 'Diga por que está reabrindo' }, 400);
+        const cq = await one(DB, 'select * from op_operacao where op_id=? and operacao_tipo_id=9 order by ordem desc limit 1', op.id);
+        if (!cq) return json(req, { erro: 'Essa OP não tem controle de qualidade' }, 400);
+        const ent = await one(DB, 'select coalesce(sum(qtd),0) q from estoque_mov where op_id=? and item_id=? and deposito_id=?', op.id, op.item_id, DEP_PA);
+        const q = Number(ent && ent.q) || 0, st = [
+          DB.prepare("update op set status='aberta', finalizado_em=null where id=?").bind(op.id),
+          DB.prepare("update op_operacao set status='pendente', fim=null, inicio=null, inicio_atual=null, minutos=0, sem_registro=0 where id=?").bind(cq.id),
+          evento(DB, op.id, `Controle de qualidade reaberto por ${usuario.nome} (motivo: ${motivo})${q > 0 ? `; ${q} peça saiu do P.A. Manaus` : ''}`)];
+        if (q > 0) st.push(DB.prepare('insert into estoque_mov(item_id, deposito_id, qtd, motivo, op_id) values(?,?,?,?,?)').bind(op.item_id, DEP_PA, -q, `Estorno da entrada da OP ${op.codigo}: CQ reaberto (${motivo})`, op.id));
+        await DB.batch(st); await recalcularOp(DB, op.id);
+        return json(req, { ok: true, saiu_pa: q });
+      }
       if ((m = p.match(/^\/api\/operacoes\/(\d+)\/(iniciar|pausar|finalizar|reabrir)$/)) && req.method === 'POST') {
         const oo = await one(DB, `select oo.*, t.nome, t.setor_id, t.espera, t.so_clique, op.status op_status, op.codigo, op.qtd op_qtd from op_operacao oo
           join operacao_tipo t on t.id=oo.operacao_tipo_id join op on op.id=oo.op_id where oo.id=?`, Number(m[1]));
