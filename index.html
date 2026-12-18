@@ -24,7 +24,7 @@
 .cmp .v.agora{background:var(--card2)}
 .cmp tr.grp td{padding-top:16px}
 @media print{.cmpw{max-height:none;overflow:visible}}
-.dica{font-size:11px;color:var(--mut);line-height:1.35;margin-top:5px;font-weight:400}.grid.k4{grid-template-columns:repeat(4,minmax(0,1fr))}@media(max-width:700px){.grid.k4{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.dica{display:none!important}.grid.k4{grid-template-columns:repeat(4,minmax(0,1fr))}@media(max-width:700px){.grid.k4{grid-template-columns:repeat(2,minmax(0,1fr))}}
 :root{--bg:#f8f6ff;--card:#ffffff;--card2:#efeaff;--line:#e2daf7;--txt:#241d33;--mut:#766f8a;--amb:#7c55e0;--lil:#9f76ff;--ok:#2f9e5b;--bad:#d2453b;--mid:#d49a1f;--blue:#6fa8dc}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.4 "Rethink Sans",system-ui,-apple-system,Segoe UI,Roboto,sans-serif;padding-bottom:40px}
@@ -472,7 +472,7 @@ async function tOps(){
       $('#kb').className='kanban'; $('#kb').style.overflowX=''; arrastaLado($('#kb'));
       $('#kb').innerHTML = todas.map(e=>{ const l=f.filter(o=>etapa(o)===e);
         return `<div class="col ${l.length?'':'vz'}"><h3><span>${esc(e)}</span><span>${l.reduce((s,o)=>s+o.qtd,0)}</span></h3>${l.map(o=>{ const a=(o.atual||'').split('|');
-          return `<div class="op ${late(o)?'late':''}" data-op="${o.codigo}"><b>${nomeOp(o.codigo)} · ${fmt(o.qtd)} un</b>${esc(o.item_nome)}<div style="margin:3px 0">${pedOuRt(o)}</div>
+          return `<div class="op ${late(o)?'late':''}" data-op="${o.codigo}"><b>${nomeOp(o.codigo)} · ${fmt(o.qtd)} un</b>${esc(o.item_nome)}${o.tipo==='RT'||o.pedido_numero?`<div style="margin:3px 0">${pedOuRt(o)}</div>`:''}
             <div class="mut">${a[1]?esc(a[1])+(a[2]?' · '+esc(a[2]):''):''}${o.previsao_fim?'<br>entrega '+brData(o.previsao_fim):''}</div></div>`}).join('')||'<div class="mut" style="padding:6px">—</div>'}</div>`}).join('');
     } else {
       f.sort((x,y)=>y.codigo-x.codigo);
@@ -935,8 +935,7 @@ async function tFilaPed(){
         <div class="flinfo" style="min-width:0"><div><span class="link" data-ab="${esc(n)}"><b>${esc(n)}</b></span> · ${esc(p.cliente||'')} ${p.pos_venda?'<span class="tag" style="background:#d8c6f2">pós-venda</span>':''}${p.sem_madeira?' <span class="tag" style="background:#cfc8dc">sem madeira</span>':''}</div>
           <div style="margin-top:5px">${barra(p)}</div>${etapasTxt(p)}</div>
         <div class="flpz" style="display:flex;gap:18px;text-align:center">
-          <div><div class="mut" style="font-size:11px">PADRÃO</div><div style="font-size:17px;font-weight:700;color:var(--mut)">${ddmm(p.prazo_padrao)||'–'}</div></div>
-          <div ${podeMexer?`data-pz="${esc(n)}" title="Mudar o prazo comercial" style="cursor:pointer"`:''}><div class="mut" style="font-size:11px">COMERCIAL</div>${p.prazo_combinado?`<div style="font-size:17px;font-weight:800;color:var(--amb)">${ddmm(p.prazo_combinado)}${podeMexer?' ✎':''}</div>`:podeMexer?'<div class="btn sec sm" style="margin-top:2px">+ definir</div>':'<div style="font-size:17px;color:var(--mut)">–</div>'}</div></div>
+          <div ${podeMexer?`data-pz="${esc(n)}" title="Mudar o prazo comercial" style="cursor:pointer"`:''}><div class="mut" style="font-size:11px">PRAZO${p.prazo_combinado?' COMBINADO':''}</div><div style="font-size:17px;font-weight:800;color:${p.prazo_combinado?'var(--amb)':'var(--ink,inherit)'}">${ddmm(p.prazo_combinado||p.prazo_padrao)||'–'}${podeMexer?' <span class="mut" style="font-weight:400">✎</span>':''}</div></div></div>
 </div>`; }).join('')||'<div class="card vazio">Nenhum pedido em produção</div>'}</div>
 `;
     ligaTopo();
@@ -1469,8 +1468,11 @@ async function tQual(){
     ${r.porItem.length?`<h3 style="margin:16px 0 4px">Por peça</h3><div class="card" style="padding:4px 14px;margin:0">${r.porItem.map(x=>`<div style="display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) 120px;gap:10px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line)"><b>${esc(x.item)}</b>${barra(x)}<span class="mut" style="font-size:12px;text-align:right">${['A','B','C','D'].filter(c=>x[c]).map(c=>x[c]+' '+c).join(' · ')} · <b>${x.n}</b></span></div>`).join('')}</div>`:'<div class="card vazio" style="margin-top:10px">Nenhuma peça classificada no período.</div>'}`;
   const desenha=()=>{ const b=(S.qbusca||'').toLowerCase();
     const f=l.filter(o=>(S.qaba==='pend'?o.feitas<o.pecas:o.feitas>0)&&(!b||String(o.codigo).includes(b)||o.item.toLowerCase().includes(b)||String(o.pedido_numero||'').includes(b)));
-    $('#ql').className=''; $('#ql').innerHTML=f.length?`<div class="card" style="padding:4px 14px;margin-top:8px">${f.map(o=>`<div style="display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);flex-wrap:wrap"><b style="min-width:80px">OP ${o.codigo}</b><div style="flex:1;min-width:180px">${esc(o.item)}<div class="mut" style="font-size:12px">${o.pedido_numero?'Pedido '+esc(o.pedido_numero)+' · '+esc(o.pedido_cliente||''):'Estoque'} · ${brHora(o.finalizado_em)}</div></div>
-      <span>${(o.classes||'').split('').filter(Boolean).map(c=>clTag(c)).join(' ')} <span class="mut">${o.feitas}/${o.pecas}</span></span><button class="btn sm ${o.feitas<o.pecas?'':'sec'}" data-c="${o.codigo}">${o.feitas<o.pecas?'Classificar':'Ver / mudar'}</button></div>`).join('')}</div>`:`<div class="card vazio" style="margin-top:8px">${S.qaba==='pend'?'Nenhuma OP esperando classificação.':'Nenhuma peça classificada ainda.'}</div>`;
+    const novas=S.qaba==='pend'?f.filter(o=>String(o.finalizado_em||'')>='2026-12-12'):f, velhas=S.qaba==='pend'?f.filter(o=>String(o.finalizado_em||'')<'2026-12-12'):[];
+    const linQ=o=>`<div style="display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);flex-wrap:wrap"><b style="min-width:80px">OP ${o.codigo}</b><div style="flex:1;min-width:180px">${esc(o.item)}<div class="mut" style="font-size:12px">${o.pedido_numero?'Pedido '+esc(o.pedido_numero)+' · '+esc(o.pedido_cliente||''):'Estoque'} · ${brHora(o.finalizado_em)}</div></div>
+      <span>${(o.classes||'').split('').filter(Boolean).map(c=>clTag(c)).join(' ')} <span class="mut">${o.feitas}/${o.pecas}</span></span><button class="btn sm ${o.feitas<o.pecas?'':'sec'}" data-c="${o.codigo}">${o.feitas<o.pecas?'Classificar':'Ver / mudar'}</button></div>`;
+    // 18/12/2026: as de antes do inventário de 12/12 já foram contadas lá; ficam fechadas
+    $('#ql').className=''; $('#ql').innerHTML=(novas.length?`<div class="card" style="padding:4px 14px;margin-top:8px">${novas.map(linQ).join('')}</div>`:`<div class="card vazio" style="margin-top:8px">${S.qaba==='pend'?'Nenhuma peça nova esperando classificação.':'Nenhuma peça classificada ainda.'}</div>`)+(velhas.length?`<details style="margin-top:10px"><summary class="mut" style="cursor:pointer;padding:6px 0">+ ${velhas.length} de antes do inventário de 12/12 (já contadas lá)</summary><div class="card" style="padding:4px 14px;margin-top:6px">${velhas.map(linQ).join('')}</div></details>`:'');
     $('#ql').querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>abrirQual(+b.dataset.c,tQual)); };
   $('#qb').oninput=e=>{S.qbusca=e.target.value; desenha();}; desenha();
 }
@@ -2466,9 +2468,8 @@ async function tRel(){
   $('#rl').className='';
   $('#rl').innerHTML=`<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin:10px 0 4px">
       ${caixa('Peças finalizadas',fmt(soma(F,o=>o.qtd)),`${fmt(soma(novas,o=>o.qtd))} novas · ${fmt(soma(rts,o=>o.qtd))} retrabalho (RT)`)}
-      ${caixa('Etapas feitas',fmt(ops),`${P.length} pessoa${P.length===1?'':'s'}`)}
-      ${caixa('Eficiência média',efMed===null?'–':fmt(efMed,0)+'%','só etapas com tempo medido',efMed===null?null:corHex[cor(efMed)])}</div>
-    ${setores.map(g=>`<h3 style="margin:16px 0 4px;display:flex;justify-content:space-between"><span>${esc(g.s)}</span><span class="mut" style="font-size:12px;font-weight:400">${g.L.length} pessoa${g.L.length===1?'':'s'} · ${soma(g.L,p=>p.operacoes)} etapas</span></h3><div class="card" style="padding:4px 14px;margin:0">${g.L.map(linha).join('')}</div>`).join('')||'<div class="card vazio">Nenhuma operação finalizada no período.</div>'}
+      ${caixa('Etapas feitas',fmt(ops),`${P.length} pessoa${P.length===1?'':'s'}`)}</div>
+    <div class="mut" style="margin:10px 0 0;font-size:13px">Eficiência por pessoa e setor: aba <span class="link" onclick="S.tab='efic';ls.set('aba','efic');menu();render()">Eficiência</span>.</div>
     <h3 style="margin:18px 0 4px">Peças finalizadas por dia</h3><div class="card" style="padding:4px 14px;margin:0">${Object.keys(porDia).sort().reverse().map(d=>`<details style="border-bottom:1px solid var(--line);padding:6px 0"><summary style="cursor:pointer;display:flex;gap:12px;align-items:center"><b style="width:90px;white-space:nowrap">${nomeDia(d)}</b><span class="mut" style="flex:1">${resumoDia(porDia[d])}</span><b>${fmt(soma(porDia[d],o=>o.qtd))}</b></summary>
         <div style="margin:6px 0 4px 102px">${porDia[d].map(o=>`<div><span class="link" data-op="${o.codigo}">${nomeOp(o.codigo)}</span> · ${esc(o.item)} <span class="mut">· ${brHora(o.finalizado_em)}</span></div>`).join('')}</div></details>`).join('')||'<div class="mut" style="padding:8px 0">Nenhuma peça finalizada.</div>'}</div>
     <details style="margin-top:14px"><summary class="btn sec sm" style="display:inline-block">Ver lista de etapas (${(r.detalhe||[]).length}, inclui esperas e as sem pessoa)</summary>
@@ -2526,17 +2527,20 @@ function ligaEtapas(root,depois,numero){
 const resumoUn=un=>{ const c={}; un.forEach(k=>c[k]=(c[k]||0)+1); return Object.keys(ETAPA).filter(k=>c[k]).map(k=>`<span style="color:${ETAPA[k][2]};font-weight:700">${c[k]} ${ETAPA[k][0].toLowerCase()}</span>`).join(' · '); };
 async function tExped(){
   app.innerHTML=`<div class="row" style="justify-content:space-between"><h2 style="margin:0">Expedição · pedidos em aberto</h2><div class="row"><button class="btn" id="imp">Imprimir check dos marcados</button><button class="btn sec" id="impe">🏷 Etiquetas dos marcados</button></div></div>
-    <p class="mut">Etapas das peças de cada pedido. Clique em Abrir pra conferir, embalar e registrar o envio (a peça sai do P.A.).</p><div id="el" class="vazio">Carregando…</div>`;
+    <div id="el" class="vazio">Carregando…</div>`;
   const [l,cm]=await Promise.all([api('/api/pedidos'),api('/api/comercial').catch(()=>({pedidos:[]}))]);
   const CM=Object.fromEntries(cm.pedidos.map(x=>[x.numero,x]));
   $('#el').className='';
-  $('#el').innerHTML=l.map(p=>{ const cli=true, d=p.prazo?diasAte(p.prazo):null, q=p.pecas||0, pc=x=>q?Math.min(100,x/q*100):0;
+  const cardE=p=>{ const cli=true, d=p.prazo?diasAte(p.prazo):null, q=p.pecas||0, pc=x=>q?Math.min(100,x/q*100):0;
     return `<div class="card pd ${d!==null&&d<0?'late':''}"><div class="row" style="justify-content:space-between;align-items:flex-start">
       <label class="row" style="gap:10px;cursor:pointer;flex:1"><input type="checkbox" data-c="${esc(p.numero)}" style="width:20px;height:20px">
         <div><b>Pedido ${esc(p.numero)} · ${esc(p.cliente||'')}</b>${tipoTag(p.tipo)}<br><span class="mut">${esc(CM[p.numero]?CM[p.numero].gargalo||CM[p.numero].status:p.status)} · ${fmt(q)} peça(s)</span></div></label>
       <div class="row"><span class="n">${p.prazo&&cli?`<b class="${d<0?'bad':d<=7?'midc':''}">${d<0?Math.abs(d)+' dias atrasado':d===0?'vence hoje':d+' dias'}</b><br><span class="mut">prazo ${brData(p.prazo)}</span>`:'<span class="mut">sem prazo</span>'}</span>
         <button class="btn sec sm" data-n="${esc(p.numero)}">Abrir</button></div></div>
-      ${CM[p.numero]?`<div style="margin-top:8px">${barraEt(CM[p.numero])}${etapasEt(CM[p.numero])}</div>`:''}</div>`}).join('')||'<div class="vazio">Nenhum pedido em aberto.</div>';
+      ${CM[p.numero]?`<div style="margin-top:8px">${barraEt(CM[p.numero])}${etapasEt(CM[p.numero])}</div>`:''}</div>`};
+  // 18/12/2026: Expedição responde "o que sai hoje?"; o resto fica fechado (acompanha pela Fila)
+  const pronto=p=>p.embaladas>p.enviadas||p.conferidas>p.embaladas||(((CM[p.numero]||{}).cont||{}).Prontas||0)>0, EA=l.filter(pronto), EB=l.filter(p=>!pronto(p));
+  $('#el').innerHTML=(EA.length?`<h3 style="margin:6px 0 8px">Pra enviar · ${EA.length}</h3>${EA.map(cardE).join('')}`:'<div class="card vazio">Nada pronto pra enviar agora.</div>')+(EB.length?`<details style="margin-top:14px"><summary class="btn sec sm" style="display:inline-block">Em produção ou já na transportadora · ${EB.length}</summary><div style="margin-top:10px">${EB.map(cardE).join('')}</div></details>`:'');
   $('#el').querySelectorAll('[data-n]').forEach(b=>b.onclick=()=>abrirExp(b.dataset.n));
   $('#imp').onclick=()=>{ const ns=[...$('#el').querySelectorAll('[data-c]:checked')].map(c=>c.dataset.c); if(!ns.length) return toast('Marque os pedidos que quer imprimir',1); imprimirCheck(ns); };
   $('#impe').onclick=()=>{ const ns=[...$('#el').querySelectorAll('[data-c]:checked')].map(c=>c.dataset.c); if(!ns.length) return toast('Marque os pedidos que quer imprimir',1); etiquetasLote(ns); };
@@ -2705,7 +2709,6 @@ async function tDefeitos(){
   const tot=x=>x.reduce((s,y)=>s+(+y.qtd||0),0), emRt=l.filter(d=>d.rt_codigo||d.situacao==='retrabalho'), top=[...r.porMotivo].sort((a,b)=>b.qtd-a.qtd)[0];
   const caixa=(t,v,s,c)=>`<div class="card" style="padding:10px 14px;margin:0"><div class="mut" style="font-size:12px">${t}</div><div style="font-size:26px;font-weight:800;line-height:1.2${c?';color:'+c:''}">${v}</div><div class="mut" style="font-size:12px">${s}</div></div>`;
   $('#dk').innerHTML=`<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:10px 0 0">
-    ${caixa('No Defeito agora',fmt(tot(l)),`${l.length} registro${l.length===1?'':'s'}`,tot(l)?'#d33a3a':null)}
     ${caixa('Em conserto (RT)',fmt(tot(emRt)),'voltam pro P.A. ao terminar',emRt.length?'#d49a1f':null)}
     ${caixa('Registrados no período',fmt(tot(r.porMotivo)),'peças')}
     ${caixa('Motivo que mais aparece',top?esc(top.motivo):'–',top?fmt(top.qtd)+' peças no período':'nada no período')}
@@ -3293,6 +3296,9 @@ async function tAssid(){
     $('#xc').onclick=tenta(async()=>{ await api('/api/presenca',{data:r.data,funcionario_id:r.funcionario_id,status:'presente'}); modal(''); toast('Apagado'); tAssid(); }); });
 }
 iniciar();
+
+// 18/12/2026 (regras de UX): frase explicando número não aparece; vira dica ao passar o mouse
+new MutationObserver(()=>document.querySelectorAll('.dica:not([data-t])').forEach(d=>{ d.dataset.t=1; const p=d.parentElement; if(p&&!p.title) p.title=d.textContent.trim(); })).observe(document.body,{childList:true,subtree:true});
 </script>
 </body>
 </html>
