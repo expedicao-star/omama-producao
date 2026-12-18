@@ -447,6 +447,12 @@ async function tApont(){
   $('#apl').querySelectorAll('[data-op]').forEach(x=>x.onclick=()=>abrirOp(+x.dataset.op));
   $('#apl').querySelectorAll('[data-quem]').forEach(s=>s.onchange=tenta(async()=>{ if(!s.value) return; await api('/api/operacoes/'+s.dataset.quem+'/quem',{funcionario_id:+s.value}); toast('✓ '+s.selectedOptions[0].text+' ficou como quem fez'); }));
 }
+// 18/12/2026: kanban rola pro lado arrastando com o mouse (clique na OP continua funcionando)
+function arrastaLado(el){ if(el._arr) return; el._arr=1; let dn=null;
+  el.addEventListener('pointerdown',e=>{ if(e.pointerType!=='mouse'||e.button!==0) return; dn={x:e.clientX,l:el.scrollLeft,m:false,id:e.pointerId}; });
+  el.addEventListener('pointermove',e=>{ if(!dn) return; const dx=e.clientX-dn.x; if(!dn.m&&Math.abs(dx)>6){ dn.m=true; try{ el.setPointerCapture(dn.id); }catch(_){} el.style.cursor='grabbing'; el.style.userSelect='none'; } if(dn.m) el.scrollLeft=dn.l-dx; });
+  const fim=()=>{ if(dn&&dn.m) el.addEventListener('click',ev=>{ ev.stopPropagation(); ev.preventDefault(); },{capture:true,once:true}); dn=null; el.style.cursor=''; el.style.userSelect=''; };
+  el.addEventListener('pointerup',fim); el.addEventListener('pointercancel',fim); }
 // ===== OPs: kanban pela etapa em que a OP está de verdade (mesma conta do Mapa) ou lista com busca
 async function tOps(){
   S.opv=S.opv||'kanban';
@@ -463,7 +469,7 @@ async function tOps(){
     const b=S.busca.toLowerCase(), f=ops.filter(o=>!b||String(o.codigo).includes(b)||o.item_nome.toLowerCase().includes(b)||String(o.pedido_numero||'').includes(b)||(o.pedido_cliente||'').toLowerCase().includes(b)).sort((x,y)=>(x.posicao??1e9)-(y.posicao??1e9)||String(x.previsao_fim||'9').localeCompare(String(y.previsao_fim||'9'))||x.codigo-y.codigo);
     if(S.opv==='kanban'){
       const extra=[...new Set(f.map(etapa))].filter(e=>!cols.includes(e)), todas=[...cols,...extra];
-      $('#kb').className='kanban'; $('#kb').style.overflowX='';
+      $('#kb').className='kanban'; $('#kb').style.overflowX=''; arrastaLado($('#kb'));
       $('#kb').innerHTML = todas.map(e=>{ const l=f.filter(o=>etapa(o)===e);
         return `<div class="col ${l.length?'':'vz'}"><h3><span>${esc(e)}</span><span>${l.reduce((s,o)=>s+o.qtd,0)}</span></h3>${l.map(o=>{ const a=(o.atual||'').split('|');
           return `<div class="op ${late(o)?'late':''}" data-op="${o.codigo}"><b>${nomeOp(o.codigo)} · ${fmt(o.qtd)} un</b>${esc(o.item_nome)}<div style="margin:3px 0">${pedOuRt(o)}</div>
