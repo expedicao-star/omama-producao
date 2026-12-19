@@ -1697,6 +1697,13 @@ const app = {
         return json(req, { ok: true });
       }
 
+      // 19/12/2026: põe o Controle de qualidade nas RTs abertas que ainda não têm (só admin, uma vez)
+      if (p === '/api/rt/adicionar-cq' && req.method === 'POST') {
+        if (!usuario.admin) return json(req, { erro: 'Só admin' }, 403);
+        const L = await all(DB, "select o.id, o.codigo, (select max(ordem) from op_operacao x where x.op_id=o.id) mx from op o where o.tipo='RT' and o.status='aberta' and not exists (select 1 from op_operacao x where x.op_id=o.id and x.operacao_tipo_id=9)");
+        if (L.length) await DB.batch(L.flatMap(o => [DB.prepare('insert into op_operacao(op_id, ordem, operacao_tipo_id, tempo_unit_min, padrao_auto) values(?,?,?,?,?)').bind(o.id, (o.mx || 0) + 1, 9, 0, 0), evento(DB, o.id, 'Controle de qualidade adicionado: depois do retrabalho a peça é classificada de novo')]));
+        return json(req, { ok: true, rts: L.map(o => o.codigo) });
+      }
       // ---------- RT (retrabalho): ordem com uma etapa só, "Retrabalho"
       if (p === '/api/rt' && req.method === 'POST') {
         const motivo = String(body.motivo || '').trim();
@@ -1717,6 +1724,8 @@ const app = {
         const op = await one(DB, 'select id from op where codigo=?', codigo);
         await DB.batch([
           DB.prepare('insert into op_operacao(op_id, ordem, operacao_tipo_id, tempo_unit_min, padrao_auto) values(?,?,?,?,?)').bind(op.id, 1, tipoRt.id, Number(body.tempo_min) || 0, Number(body.tempo_min) >= 5 ? 0 : 1),
+          // 18/12/2026: depois do retrabalho a peça passa de novo pelo Controle de qualidade (tela Qualidade) pra ganhar classe
+          DB.prepare('insert into op_operacao(op_id, ordem, operacao_tipo_id, tempo_unit_min, padrao_auto) values(?,?,?,?,?)').bind(op.id, 2, 9, 0, 0),
           evento(DB, op.id, `${nome} criado: ${qtd} × ${item.nome}. Motivo: ${motivo}` + (d ? ' (peça do Defeito: ao finalizar volta pro P.A. Manaus)' : '')),
           ...(d ? [DB.prepare("update defeito set situacao='retrabalho' where id=?").bind(d.id)] : []),
         ]);
