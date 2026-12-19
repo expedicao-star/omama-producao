@@ -1324,7 +1324,7 @@ const app = {
       if (p === '/api/base') {
         const [estagios, tipos, setores, funcionarios, depositos] = await Promise.all([
           all(DB, 'select * from estagio order by ordem'), all(DB, 'select * from operacao_tipo order by id'),
-          all(DB, 'select * from setor order by id'), all(DB, 'select * from funcionario where ativo=1 order by nome'),
+          all(DB, 'select * from setor order by id'), all(DB, 'select f.*, exists(select 1 from ponto_rosto r where r.funcionario_id=f.id and r.foto is not null) tem_foto from funcionario f where f.ativo=1 order by f.nome'),
           all(DB, 'select * from deposito order by id')]);
         return json(req, { estagios, tipos, setores, funcionarios, depositos });
       }
@@ -3172,6 +3172,13 @@ const app = {
               join pedido pd on pd.id=e.pedido_id where pd.numero=?) order by codigo, id`, q('pedido'), q('pedido'), q('pedido')));
         if (!campo) return json(req, []);
         return json(req, await all(DB, `select id, nome, criado_em, drive_id from foto where ${campo}=? order by id`, Number(q(campo))));
+      }
+      // 19/12/2026: foto da pessoa (a do cadastro de rosto do ponto) pro "Quem vai fazer?"
+      if ((m = p.match(/^\/api\/funcionarios\/(\d+)\/foto$/)) && req.method === 'GET') {
+        const f = await one(DB, 'select foto from ponto_rosto where funcionario_id=? and foto is not null order by id limit 1', Number(m[1]));
+        const mt = f && String(f.foto).match(/^data:(image\/[a-z]+);base64,(.+)$/);
+        if (!mt) return new Response('sem foto', { status: 404, headers: cors(req) });
+        return new Response(Uint8Array.from(atob(mt[2]), c => c.charCodeAt(0)), { headers: { ...cors(req), 'Content-Type': mt[1], 'Cache-Control': 'private, max-age=86400' } });
       }
       if ((m = p.match(/^\/api\/fotos\/(\d+)$/)) && req.method === 'GET') {
         const f = await one(DB, 'select dados from foto where id=?', Number(m[1]));
