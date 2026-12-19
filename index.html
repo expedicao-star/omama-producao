@@ -474,12 +474,16 @@ async function tOps(){
   const desenha = ()=>{
     const b=S.busca.toLowerCase(), f=ops.filter(o=>!b||String(o.codigo).includes(b)||o.item_nome.toLowerCase().includes(b)||String(o.pedido_numero||'').includes(b)||(o.pedido_cliente||'').toLowerCase().includes(b)).sort((x,y)=>(x.posicao??1e9)-(y.posicao??1e9)||String(x.previsao_fim||'9').localeCompare(String(y.previsao_fim||'9'))||x.codigo-y.codigo);
     if(S.opv==='kanban'){
-      const extra=[...new Set(f.map(etapa))].filter(e=>!cols.includes(e)), todas=[...cols,...extra];
+      // 18/12/2026: o Controle de qualidade saiu do Kanban (pedido do Emanuel): acabou o Acabamento, a peça vai pra tela Qualidade
+      const CQN='Controle de qualidade', fk=f.filter(o=>etapa(o)!==CQN), nCq=f.filter(o=>etapa(o)===CQN&&o.tipo!=='TESTE').reduce((s,o)=>s+o.qtd,0);
+      const extra=[...new Set(fk.map(etapa))].filter(e=>!cols.includes(e)), todas=[...cols,...extra].filter(e=>e!==CQN);
       $('#kb').className='kanban'; $('#kb').style.overflowX=''; arrastaLado($('#kb'));
-      $('#kb').innerHTML = todas.map(e=>{ const l=f.filter(o=>etapa(o)===e);
+      $('#kb').innerHTML = todas.map(e=>{ const l=fk.filter(o=>etapa(o)===e);
         return `<div class="col ${l.length?'':'vz'}"><h3><span>${esc(e)}</span><span>${l.reduce((s,o)=>s+o.qtd,0)}</span></h3>${l.map(o=>{ const a=(o.atual||'').split('|');
           return `<div class="op ${late(o)?'late':''}" data-op="${o.codigo}"><b>${nomeOp(o.codigo)} · ${fmt(o.qtd)} un</b>${esc(o.item_nome)}${o.tipo==='RT'||o.pedido_numero?`<div style="margin:3px 0">${pedOuRt(o)}</div>`:''}
-            <div class="mut">${a[1]?esc(a[1])+(a[2]?' · '+esc(a[2]):''):''}${o.previsao_fim?'<br>entrega '+brData(o.previsao_fim):''}</div></div>`}).join('')||'<div class="mut" style="padding:6px">—</div>'}</div>`}).join('');
+            <div class="mut">${a[1]?esc(a[1])+(a[2]?' · '+esc(a[2]):''):''}${o.previsao_fim?'<br>entrega '+brData(o.previsao_fim):''}</div></div>`}).join('')||'<div class="mut" style="padding:6px">—</div>'}</div>`}).join('')
+        +(nCq&&pode('qual')?`<div class="col"><h3><span>Qualidade</span><span>${nCq}</span></h3><button class="btn mid" id="kbq" style="width:100%;min-height:48px">${nCq} esperando classificação →</button></div>`:'');
+      if($('#kbq')) $('#kbq').onclick=()=>{ S.tab='qual'; menu(); render(); };
     } else {
       f.sort((x,y)=>y.codigo-x.codigo);
       $('#kb').className='card'; $('#kb').style.overflowX='auto';
@@ -1454,14 +1458,21 @@ const clTag=(c,n)=>`<span style="display:inline-block;padding:2px 8px;border-rad
 async function tQual(){
   const [de,ate]=periodo(); S.qaba=S.qaba||'pend';
   app.innerHTML=`<div class="row" style="justify-content:space-between"><h2 style="margin:0">Qualidade · ${brData(de)}${de!==ate?' a '+brData(ate):''}</h2><div class="row">${['dia','semana','mes'].map(p=>`<button class="btn ${S.per===p?'':'sec'} sm" data-p="${p}">${p==='mes'?'Mês':p[0].toUpperCase()+p.slice(1)}</button>`).join('')}${perNav()}</div></div>
+    <div id="qcq"></div>
     <div id="qr" class="vazio">Carregando…</div>
-    <div class="row" style="justify-content:space-between;margin-top:18px"><div class="row">${[['pend','Para classificar'],['feitas','Classificadas']].map(([k,n])=>`<button class="btn ${S.qaba===k?'':'sec'} sm" data-q="${k}">${n}</button>`).join('')}</div>
+    <div class="row" style="justify-content:space-between;margin-top:18px"><div class="row">${[['pend','Finalizadas sem classe'],['feitas','Classificadas']].map(([k,n])=>`<button class="btn ${S.qaba===k?'':'sec'} sm" data-q="${k}">${n}</button>`).join('')}</div>
     <input id="qb" placeholder="Buscar OP, peça ou pedido" style="min-width:220px;padding:6px 10px" value="${esc(S.qbusca||'')}"></div>
     <div id="ql" class="vazio">Carregando…</div>
-    <details style="margin-top:10px"><summary class="mut" style="cursor:pointer;font-size:12px">Como funciona</summary><p class="mut" style="font-size:12px">A classe é dada no Controle de qualidade, ao finalizar a OP: ${['A','B','C','D'].map(c=>clTag(c)+' '+CLC[c][1]).join(' · ')}. Reprovada vai pro Defeito e vira RT. "Para classificar" mostra OPs antigas, finalizadas antes da classe ser obrigatória.</p></details>`;
+    <details style="margin-top:10px"><summary class="mut" style="cursor:pointer;font-size:12px">Como funciona</summary><p class="mut" style="font-size:12px">Acabou o Acabamento (ou o Retrabalho), a peça aparece em "Esperando classificação". Ao classificar, a OP fecha e a peça entra no P.A.: ${['A','B','C','D'].map(c=>clTag(c)+' '+CLC[c][1]).join(' · ')}. Reprovada vai pro Defeito e vira RT. "Finalizadas sem classe" mostra OPs antigas, finalizadas antes da classe ser obrigatória.</p></details>`;
   app.querySelectorAll('[data-q]').forEach(b=>b.onclick=()=>{S.qaba=b.dataset.q; tQual();});
   app.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{S.per=b.dataset.p; S.pRef=null; tQual();}); ligaPerNav(tQual);
-  const [l,r]=await Promise.all([api('/api/qualidade?dias=120'),api(`/api/qualidade/resumo?de=${de}&ate=${ate}`)]);
+  const [l,r,hj]=await Promise.all([api('/api/qualidade?dias=120'),api(`/api/qualidade/resumo?de=${de}&ate=${ate}`),api('/api/hoje').catch(()=>({cq:[]}))]);
+  // 18/12/2026: fila do Controle de qualidade (saiu do Kanban). Mais antiga primeiro.
+  const fila=(hj.cq||[]).slice().sort((a,b)=>String(a.ult||'').localeCompare(String(b.ult||''))), dd=s=>s?Math.max(0,Math.floor((Date.now()-new Date(String(s).replace(' ','T')+'Z'))/864e5)):0;
+  const linCq=o=>{ const d=dd(o.ult); return `<div style="display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);flex-wrap:wrap"><b style="min-width:80px">${nomeOp(o.codigo)}</b><div style="flex:1;min-width:180px">${esc(o.item)}<div class="mut" style="font-size:12px">${o.pedido?'Pedido '+esc(o.pedido):'Estoque'} · ${d?'há '+d+' dia'+(d>1?'s':''):'hoje'}</div></div><button class="btn" data-cq="${o.codigo}" style="min-height:48px">📷 Classificar</button></div>`; };
+  $('#qcq').innerHTML=fila.length?`<h3 style="margin:12px 0 4px">Esperando classificação · ${fila.length}</h3><div class="card" style="padding:4px 14px;margin:0">${fila.slice(0,6).map(linCq).join('')}${fila.length>6?`<details><summary class="mut" style="cursor:pointer;padding:8px 0">+ ${fila.length-6} mais</summary>${fila.slice(6).map(linCq).join('')}</details>`:''}</div>`:'';
+  $('#qcq').querySelectorAll('[data-cq]').forEach(b=>b.onclick=tenta(async()=>{ const op=await api('/api/ops/'+b.dataset.cq), oo=(op.operacoes||[]).find(x=>x.operacao_tipo_id===9&&x.status!=='finalizado');
+    if(!oo) return toast('Essa peça já saiu do Controle de qualidade',1); acao({...oo,codigo:op.codigo,item_id:op.item_id,item_nome:op.item_nome},'finalizar',tQual); }));
   const tot=r.porClasse.reduce((s,x)=>s+x.n,0), n=c=>(r.porClasse.find(x=>x.classe===c)||{n:0}).n, pc=v=>tot?Math.round(v/tot*100):0, pend=l.filter(o=>o.feitas<o.pecas).reduce((s,o)=>s+o.pecas-o.feitas,0);
   const caixa=(t,v,s,c)=>`<div class="card" style="padding:10px 14px;margin:0"><div class="mut" style="font-size:12px">${t}</div><div style="font-size:26px;font-weight:800;line-height:1.2${c?';color:'+c:''}">${v}</div><div class="mut" style="font-size:12px">${s}</div></div>`;
   const barra=x=>{ const t=['A','B','C','D'].reduce((s,c)=>s+(+x[c]||0),0)||1; return `<div style="display:flex;height:10px;border-radius:5px;overflow:hidden;background:var(--card2)">${['A','B','C','D'].map(c=>x[c]?`<div title="${c}: ${x[c]}" style="width:${x[c]/t*100}%;background:${CLC[c][0]}"></div>`:'').join('')}</div>`; };
@@ -1478,7 +1489,7 @@ async function tQual(){
     const linQ=o=>`<div style="display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);flex-wrap:wrap"><b style="min-width:80px">OP ${o.codigo}</b><div style="flex:1;min-width:180px">${esc(o.item)}<div class="mut" style="font-size:12px">${o.pedido_numero?'Pedido '+esc(o.pedido_numero)+' · '+esc(o.pedido_cliente||''):'Estoque'} · ${brHora(o.finalizado_em)}</div></div>
       <span>${(o.classes||'').split('').filter(Boolean).map(c=>clTag(c)).join(' ')} <span class="mut">${o.feitas}/${o.pecas}</span></span><button class="btn sm ${o.feitas<o.pecas?'':'sec'}" data-c="${o.codigo}">${o.feitas<o.pecas?'Classificar':'Ver / mudar'}</button></div>`;
     // 18/12/2026: as de antes do inventário de 12/12 já foram contadas lá; ficam fechadas
-    $('#ql').className=''; $('#ql').innerHTML=(novas.length?`<div class="card" style="padding:4px 14px;margin-top:8px">${novas.map(linQ).join('')}</div>`:`<div class="card vazio" style="margin-top:8px">${S.qaba==='pend'?'Nenhuma peça nova esperando classificação.':'Nenhuma peça classificada ainda.'}</div>`)+(velhas.length?`<details style="margin-top:10px"><summary class="mut" style="cursor:pointer;padding:6px 0">+ ${velhas.length} de antes do inventário de 12/12 (já contadas lá)</summary><div class="card" style="padding:4px 14px;margin-top:6px">${velhas.map(linQ).join('')}</div></details>`:'');
+    $('#ql').className=''; $('#ql').innerHTML=(novas.length?`<div class="card" style="padding:4px 14px;margin-top:8px">${novas.map(linQ).join('')}</div>`:`<div class="card vazio" style="margin-top:8px">${S.qaba==='pend'?'Nenhuma OP finalizada sem classe.':'Nenhuma peça classificada ainda.'}</div>`)+(velhas.length?`<details style="margin-top:10px"><summary class="mut" style="cursor:pointer;padding:6px 0">+ ${velhas.length} de antes do inventário de 12/12 (já contadas lá)</summary><div class="card" style="padding:4px 14px;margin-top:6px">${velhas.map(linQ).join('')}</div></details>`:'');
     $('#ql').querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>abrirQual(+b.dataset.c,tQual)); };
   $('#qb').oninput=e=>{S.qbusca=e.target.value; desenha();}; desenha();
 }
