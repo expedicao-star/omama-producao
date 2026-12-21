@@ -1456,6 +1456,49 @@ const histInsumo=tenta(async id=>{ const l=await api('/api/insumos/movs'+(id?'?i
 const CLC={A:['#2e9e5b','Perfeita'],B:['#2f6fd1','Detalhe leve'],C:['#d89a1c','Detalhe visível'],D:['#d14343','Problema']};
 const clTag=(c,n)=>`<span style="display:inline-block;padding:2px 8px;border-radius:6px;font-weight:800;background:${CLC[c][0]}22;color:${CLC[c][0]}">${n!=null?n+' ':''}${c}</span>`;
 // 21/12/2026: Classificação: escolhe a peça, fotografa e a IA diz a classe. Não mexe em OP nem em estoque.
+// 21/12/2026: Conversar com a câmera. A pessoa fala e mostra a peça; o celular pega 3 fotos por segundo, manda o que foi falado + as 3 mais nítidas dos últimos 3 s
+// pra IA (/api/qualidade/conversa) e lê a resposta em voz alta. O que a pessoa ensina vira lição (qual_licao). Não mexe em OP nem estoque.
+async function conversaCam(){
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  modal(`<div class="row" style="justify-content:space-between"><h2 style="margin:0">Conversar com a câmera</h2><button class="btn sec sm" id="cvx" style="min-height:44px">Encerrar</button></div>
+    <div style="position:relative;margin:8px 0;background:#111;border-radius:10px;overflow:hidden"><video id="cvv" autoplay playsinline muted style="width:100%;max-height:52vh;display:block;object-fit:cover"></video>
+      <div id="cvst" style="position:absolute;left:8px;top:8px;background:rgba(0,0,0,.65);color:#fff;padding:6px 10px;border-radius:20px;font-size:15px">Ligando a câmera…</div></div>
+    <div id="cvtx" style="min-height:64px;font-size:16px;line-height:1.35"><div class="mut">Mostre a peça e fale normal, como fala comigo. Ex.: "que classe é essa?" ou "isso aqui é rachadura reparada, é B".</div></div>
+    ${SR?'':`<div class="row" style="margin-top:8px"><input id="cvin" placeholder="Este aparelho não ouve: digite aqui" style="flex:1;font-size:16px;padding:10px"><button class="btn" id="cvok" style="min-height:44px">Enviar</button></div>`}
+    <div class="row" style="margin-top:10px;justify-content:space-between"><button class="btn sec" id="cvp" style="min-height:48px;flex:1">⏸ Pausar</button><span class="mut" id="cvl" style="margin-left:10px"></span></div>`);
+  const v=$('#cvv'), st=t=>{ const e=$('#cvst'); if(e) e.textContent=t; };
+  let stream=null, buf=[], hist=[], ouvindo=true, ocupado=false, rec=null, aprendeu=0, tm=null;
+  const fim=()=>{ ouvindo=false; clearInterval(tm); try{rec&&rec.abort()}catch(_){} try{speechSynthesis.cancel()}catch(_){} if(stream) stream.getTracks().forEach(t=>t.stop()); stream=null; };
+  $('#cvx').onclick=()=>{ fim(); modal(''); };
+  try{ stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:1280},height:{ideal:960}},audio:false}); v.srcObject=stream; }
+  catch(e){ st('Sem câmera'); $('#cvtx').innerHTML='<div class="bad">Não consegui ligar a câmera. Libere a câmera pro Cerne no navegador e abra de novo.</div>'; return; }
+  // 3 fotos por segundo; cada uma ganha uma nota de nitidez (variação das bordas numa cópia pequena em cinza). Na hora de mandar vão as 3 mais nítidas dos últimos 3 s.
+  const cv=document.createElement('canvas'), sm=document.createElement('canvas'); sm.width=160; sm.height=120; const sg=sm.getContext('2d',{willReadFrequently:true});
+  const nitidez=()=>{ sg.drawImage(v,0,0,160,120); const d=sg.getImageData(0,0,160,120).data, g=new Float32Array(160*120); for(let i=0;i<g.length;i++) g[i]=d[i*4]*.3+d[i*4+1]*.59+d[i*4+2]*.11;
+    let s=0,s2=0,n=0; for(let y=1;y<119;y++) for(let x=1;x<159;x++){ const i=y*160+x, l=4*g[i]-g[i-1]-g[i+1]-g[i-160]-g[i+160]; s+=l; s2+=l*l; n++; } return s2/n-(s/n)*(s/n); };
+  tm=setInterval(()=>{ if(!document.body.contains(v)){ fim(); return; } if(!v.videoWidth||!ouvindo) return;
+    const w=Math.min(960,v.videoWidth), h=Math.round(v.videoHeight*w/v.videoWidth); cv.width=w; cv.height=h; cv.getContext('2d').drawImage(v,0,0,w,h);
+    buf.push({u:cv.toDataURL('image/jpeg',0.8),n:nitidez(),t:Date.now()}); if(buf.length>9) buf.shift(); },333);
+  const melhores=()=>buf.map((f,i)=>({...f,i})).sort((a,b)=>b.n-a.n).slice(0,3).sort((a,b)=>a.i-b.i).map(f=>f.u);
+  const voz=()=>{ const vs=speechSynthesis.getVoices(); return vs.find(x=>/pt[-_]BR/i.test(x.lang))||vs.find(x=>/^pt/i.test(x.lang)); };
+  const falar=t=>new Promise(r=>{ try{ speechSynthesis.cancel(); const u=new SpeechSynthesisUtterance(t); u.lang='pt-BR'; const vz=voz(); if(vz) u.voice=vz; u.rate=1.05; u.onend=u.onerror=()=>r(); speechSynthesis.speak(u); }catch(_){ r(); } });
+  const mostra=(eu,ia,lic)=>{ $('#cvtx').innerHTML=`<div class="mut">Você: ${esc(eu)}</div><div style="margin-top:4px"><b>${esc(ia||'…')}</b></div>${lic?`<div class="ok" style="margin-top:4px">✓ Aprendi${lic.classe?' ('+lic.classe+')':''}: ${esc(lic.texto)}</div>`:''}`; };
+  const ouvir=()=>{ if(!SR||!ouvindo||ocupado) return; st('🎙 Ouvindo…'); rec=new SR(); rec.lang='pt-BR'; rec.interimResults=true; rec.continuous=false;
+    let fin='';
+    rec.onresult=e=>{ let t=''; for(const r of e.results){ t+=r[0].transcript; if(r.isFinal) fin=t; } if(t) $('#cvtx').innerHTML=`<div class="mut">Você: ${esc(t)}</div>`; };
+    rec.onend=()=>{ if(fin.trim()) enviar(fin.trim()); else if(ouvindo&&!ocupado) setTimeout(ouvir,250); };
+    rec.onerror=e=>{ if(e.error==='not-allowed'){ ouvindo=false; st('Sem microfone'); $('#cvtx').innerHTML='<div class="bad">Libere o microfone pro Cerne no navegador.</div>'; } };
+    try{ rec.start(); }catch(_){ setTimeout(ouvir,500); } };
+  const enviar=async t=>{ ocupado=true; st('💭 Pensando…'); mostra(t,'');
+    try{ const r=await api('/api/qualidade/conversa',{texto:t,fotos:melhores(),hist});
+      hist.push({r:'eu',t},{r:'ia',t:r.fala}); hist=hist.slice(-8); if(r.licao){ aprendeu++; $('#cvl').textContent=`Aprendeu ${aprendeu} nesta conversa`; }
+      mostra(t,r.fala,r.licao); st('🔊 Falando…'); await falar(r.fala); }
+    catch(e){ mostra(t,''); $('#cvtx').insertAdjacentHTML('beforeend',`<div class="bad">${esc(e.message||String(e))}</div>`); }
+    ocupado=false; if(ouvindo) SR?ouvir():st('Pronto'); };
+  $('#cvp').onclick=()=>{ ouvindo=!ouvindo; $('#cvp').textContent=ouvindo?'⏸ Pausar':'▶ Continuar'; if(ouvindo){ ouvir(); } else { try{rec&&rec.abort()}catch(_){} speechSynthesis.cancel(); st('⏸ Pausado'); } };
+  if(!SR){ st('Pronto'); const go=()=>{ const t=$('#cvin').value.trim(); if(t&&!ocupado){ $('#cvin').value=''; enviar(t); } }; $('#cvok').onclick=go; $('#cvin').onkeydown=e=>{ if(e.key==='Enter') go(); }; return; }
+  await falar('Pode falar.'); ouvir();
+}
 async function classificacao(){
   const it=(await api('/api/itens?tipo=Produto')).filter(i=>i.ativo!==0);
   modal(`<div class="row" style="justify-content:space-between"><h2 style="margin:0">Classificação</h2><button class="btn sec sm" id="clx">Fechar</button></div>
@@ -1470,7 +1513,7 @@ async function classificacao(){
 async function tQual(){
   const [de,ate]=periodo(); S.qaba=S.qaba||'pend';
   app.innerHTML=`<div class="row" style="justify-content:space-between"><h2 style="margin:0">Qualidade · ${brData(de)}${de!==ate?' a '+brData(ate):''}</h2><div class="row">${['dia','semana','mes'].map(p=>`<button class="btn ${S.per===p?'':'sec'} sm" data-p="${p}">${p==='mes'?'Mês':p[0].toUpperCase()+p.slice(1)}</button>`).join('')}${perNav()}</div></div>
-    <div style="text-align:right;margin-top:8px"><button class="btn" id="qclas" style="min-height:48px">📷 Classificação</button></div>
+    <div style="text-align:right;margin-top:8px"><button class="btn sec" id="qconv" style="min-height:48px">🎙 Conversar com a câmera</button> <button class="btn" id="qclas" style="min-height:48px">📷 Classificação</button></div>
     <div id="qcq"></div>
     <div id="qr" class="vazio">Carregando…</div>
     <div class="row" style="justify-content:space-between;margin-top:18px"><div class="row">${[['pend','Finalizadas sem classe'],['feitas','Classificadas']].map(([k,n])=>`<button class="btn ${S.qaba===k?'':'sec'} sm" data-q="${k}">${n}</button>`).join('')}</div>
@@ -1479,7 +1522,7 @@ async function tQual(){
     <details style="margin-top:10px"><summary class="mut" style="cursor:pointer;font-size:12px">Como funciona</summary><p class="mut" style="font-size:12px">Acabou o Acabamento (ou o Retrabalho), a peça aparece em "Esperando classificação". Ao classificar, a OP fecha e a peça entra no P.A.: ${['A','B','C','D'].map(c=>clTag(c)+' '+CLC[c][1]).join(' · ')}. Reprovada vai pro Defeito e vira RT. "Finalizadas sem classe" mostra OPs antigas, finalizadas antes da classe ser obrigatória.</p></details>`;
   app.querySelectorAll('[data-q]').forEach(b=>b.onclick=()=>{S.qaba=b.dataset.q; tQual();});
   app.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{S.per=b.dataset.p; S.pRef=null; tQual();}); ligaPerNav(tQual);
-  $('#qclas').onclick=classificacao;
+  $('#qclas').onclick=classificacao; $('#qconv').onclick=conversaCam;
   const [l,r,hj]=await Promise.all([api('/api/qualidade?dias=120'),api(`/api/qualidade/resumo?de=${de}&ate=${ate}`),api('/api/hoje').catch(()=>({cq:[]}))]);
   // 18/12/2026: fila do Controle de qualidade (saiu do Kanban). Mais antiga primeiro.
   const fila=(hj.cq||[]).slice().sort((a,b)=>String(a.ult||'').localeCompare(String(b.ult||''))), dd=s=>s?Math.max(0,Math.floor((Date.now()-new Date(String(s).replace(' ','T')+'Z'))/864e5)):0;
