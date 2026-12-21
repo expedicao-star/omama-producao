@@ -441,6 +441,19 @@ async function padraoVivo(DB) {
 // 18/12/2026: scanner do CQ — a IA olha as fotos da peça (tiradas do vídeo de ~20 s) e sugere a classe; quem escaneia confirma ou troca.
 // Cada confirmação fica em qual_scan (sugerida × final) pra medir o acerto e, mais pra frente, servir de exemplo/treino.
 const SCAN_MODELO = '@cf/meta/llama-4-scout-17b-16e-instruct';
+// 21/12/2026: modelos de visão da NVIDIA (build.nvidia.com, endpoint grátis), pra comparar com os da Cloudflare na "Conversar com a câmera".
+// A chave fica no segredo NVIDIA_API_KEY do worker (quem cola é o Emanuel). Sem a chave, segue com a IA da Cloudflare.
+const NV_MODELOS = { 'nv-super': 'nvidia/nemotron-3.5-super-vl-120b-a12b', 'nv-omni': 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning', 'nv-step': 'stepfun-ai/step-5-preview' };
+async function iaNvidia(env, modelo, messages, max_tokens) {
+  if (!env.NVIDIA_API_KEY) throw new Error('falta a chave NVIDIA_API_KEY no worker');
+  const resp = await fetch('https://integrate.api.nvidia.com/v1/chat/completions', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + env.NVIDIA_API_KEY, Accept: 'application/json' },
+    body: JSON.stringify({ model: modelo, messages, max_tokens, temperature: 0.3, stream: false, chat_template_kwargs: { enable_thinking: false } }) });
+  const t = await resp.text();
+  if (!resp.ok) throw new Error('NVIDIA ' + resp.status + ': ' + t.slice(0, 200));
+  let j; try { j = JSON.parse(t); } catch (_) { throw new Error('NVIDIA: resposta inválida'); }
+  const m = j.choices && j.choices[0] && j.choices[0].message;
+  return String(m && m.content || '').replace(/<think>[\s\S]*?<\/think>/g, '').trim();
+}
 const SCAN_REGRA = `Classes do controle de qualidade da OMAMA (peças de madeira maciça amazônica feitas no torno: bancos, vasos, tigelas, bandejas):
 A = perfeita, pronta-entrega: sem rachadura, sem remendo/massa, sem mancha; é só embalar e enviar.
 B = vende, mas tem detalhe: rachadura reparada ou massa pequena, mancha pouco visível, um detalhe ou outro.
@@ -3279,8 +3292,12 @@ Responda só um JSON, sem texto antes nem depois: {"fala":"o que você vai falar
         const content = [{ type: 'text', text: texto + (fotos.length ? '' : '\n[sem imagem da câmera agora: diga que não está vendo]') }, ...fotos.map(u => ({ type: 'image_url', image_url: { url: u } }))];
         // 21/12/2026: Mistral Small respondeu em 3 a 4 s e guardou a lição; o Llama 4 Scout levou 7 s e ignorou a lição
         const MODS = { scout: SCAN_MODELO, mistral: '@cf/mistralai/mistral-small-3.1-24b-instruct' };
-        const mod = (usuario.admin && MODS[body.modelo]) || MODS.mistral;
-        let r; try { r = await env.AI.run(mod, { messages: [{ role: 'system', content: sys }, ...hist, { role: 'user', content }], max_tokens: 160, temperature: 0.3 }); } catch (e) { return json(req, { erro: 'A IA não respondeu: ' + String(e && e.message || e).slice(0, 200) }, 502); }
+        // o modelo padrão fica em ia_config (conversa_modelo); admin pode mandar outro pra comparar. Modelo da NVIDIA sem chave cai pro Mistral.
+        await DB.prepare("create table if not exists ia_config (chave text primary key, valor text)").run();
+        const padrao = ((await one(DB, "select valor from ia_config where chave='conversa_modelo'")) || {}).valor || 'mistral';
+        let qual = (usuario.admin && body.modelo) || padrao; if (NV_MODELOS[qual] && !env.NVIDIA_API_KEY) qual = 'mistral';
+        const mod = MODS[qual] || MODS.mistral, msgs = [{ role: 'system', content: sys }, ...hist, { role: 'user', content }];
+        let r; try { r = NV_MODELOS[qual] ? await iaNvidia(env, NV_MODELOS[qual], msgs, 200) : await env.AI.run(mod, { messages: msgs, max_tokens: 160, temperature: 0.3 }); } catch (e) { return json(req, { erro: 'A IA não respondeu: ' + String(e && e.message || e).slice(0, 200) }, 502); }
         const resp = r && r.response !== undefined ? r.response : r;
         const txt = typeof resp === 'string' ? resp : JSON.stringify(resp);
         let j = null; try { j = resp && typeof resp === 'object' && resp.fala ? resp : JSON.parse((txt.match(/\{[\s\S]*\}/) || ['{}'])[0]); } catch (_) { j = null; }
@@ -3292,7 +3309,16 @@ Responda só um JSON, sem texto antes nem depois: {"fala":"o que você vai falar
           const lr = await DB.prepare('insert into qual_licao(classe, licao, foto, usuario_nome) values(?,?,?,?)').bind(licao.classe, licao.texto, fotos[fotos.length - 1] || null, usuario.nome || null).run();
           licao.id = lr.meta.last_row_id;
         }
-        return json(req, { fala, licao });
+        return json(req, { fala, licao, modelo: qual });
+      }
+      // 21/12/2026: admin: ver/trocar o modelo padrão da conversa e se a chave da NVIDIA está no worker (só diz sim/não, nunca mostra a chave)
+      if (p === '/api/qualidade/conversa/modelo') {
+        if (!usuario.admin) return json(req, { erro: 'Só admin' }, 403);
+        await DB.prepare("create table if not exists ia_config (chave text primary key, valor text)").run();
+        const ok = ['mistral', 'scout', ...Object.keys(NV_MODELOS)];
+        if (req.method === 'POST') { if (!ok.includes(body.modelo)) return json(req, { erro: 'Modelo: ' + ok.join(', ') }, 400); await DB.prepare("insert into ia_config(chave, valor) values('conversa_modelo', ?) on conflict(chave) do update set valor=excluded.valor").bind(body.modelo).run(); }
+        const pd = ((await one(DB, "select valor from ia_config where chave='conversa_modelo'")) || {}).valor || 'mistral';
+        return json(req, { padrao: pd, opcoes: ok, nvidia_chave: !!env.NVIDIA_API_KEY });
       }
       // 21/12/2026: lições da conversa: listar e apagar (apagar = ativo 0, pra não perder o histórico)
       if (p === '/api/qualidade/licoes' && req.method === 'GET') {
