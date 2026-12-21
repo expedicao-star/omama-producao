@@ -3256,6 +3256,50 @@ const app = {
         const r = await DB.prepare('insert into classe_exemplo(classe, dados, obs) values(?,?,?)').bind(body.classe, body.dados, body.obs || null).run();
         return json(req, { ok: true, id: r.meta.last_row_id });
       }
+      // 21/12/2026: "Conversar com a câmera" (tela Qualidade). Ideia do Emanuel: ensinar a IA a classificar falando com ela e mostrando a peça.
+      // O celular manda o que a pessoa falou + as últimas fotos da câmera (1 por segundo); a IA responde curto (o celular lê em voz alta).
+      // Quando a pessoa ensina uma regra ("isso aqui é B porque..."), a IA devolve a lição e ela fica em qual_licao, junto com a foto.
+      // As lições entram nas próximas conversas. Não mexe em OP nem estoque.
+      if (p === '/api/qualidade/conversa' && req.method === 'POST') {
+        const texto = String(body.texto || '').trim().slice(0, 600);
+        if (!texto) return json(req, { erro: 'Fale alguma coisa' }, 400);
+        const fotos = (Array.isArray(body.fotos) ? body.fotos : []).filter(f => String(f).startsWith('data:image/jpeg;base64,') && f.length < 900000).slice(-3);
+        await DB.prepare("create table if not exists qual_licao (id integer primary key, classe text, licao text not null, foto text, usuario_nome text, ativo int not null default 1, criado_em text default (datetime('now')))").run();
+        const lic = await all(DB, 'select classe, licao from qual_licao where ativo=1 order by id desc limit 40');
+        const hist = (Array.isArray(body.hist) ? body.hist : []).slice(-8).map(h => ({ role: h.r === 'ia' ? 'assistant' : 'user', content: String(h.t || '').slice(0, 400) }));
+        const sys = `Você é a assistente de qualidade da OMAMA, fábrica de peças de madeira em Manaus. Você está numa conversa por voz com ${usuario.nome || 'alguém da fábrica'}, que te mostra peças pela câmera do celular. As imagens que chegam são da câmera agora (da mais antiga pra mais nova).
+${SCAN_REGRA}
+${lic.length ? 'O que a fábrica já te ensinou (vale mais que a regra geral):\n' + lic.map(l => '- ' + (l.classe ? '[' + l.classe + '] ' : '') + l.licao).join('\n') : ''}
+Como responder:
+- Português do Brasil, informal, frases curtas, no máximo 2 ou 3 frases, porque vai ser lido em voz alta. Sem markdown, sem lista, sem emoji.
+- Fale só do que dá pra ver nas imagens. Se não der pra ver direito, peça pra chegar mais perto, virar a peça ou melhorar a luz. Não invente defeito.
+- Quando perguntarem a classe, diga a letra e o motivo em poucas palavras.
+- Quando a pessoa te ENSINAR algo (uma regra, o nome de um defeito, por que uma peça é de tal classe), confirme com suas palavras e devolva a lição.
+Responda só um JSON, sem texto antes nem depois: {"fala":"o que você vai falar","licao":null} ou, quando aprendeu algo, {"fala":"...","licao":{"classe":"A|B|C|D ou null","texto":"a regra, curta e geral, pra lembrar depois"}}`;
+        const content = [{ type: 'text', text: texto }, ...fotos.map(u => ({ type: 'image_url', image_url: { url: u } }))];
+        let r; try { r = await env.AI.run(SCAN_MODELO, { messages: [{ role: 'system', content: sys }, ...hist, { role: 'user', content }], max_tokens: 250, temperature: 0.3 }); } catch (e) { return json(req, { erro: 'A IA não respondeu: ' + String(e && e.message || e).slice(0, 200) }, 502); }
+        const resp = r && r.response !== undefined ? r.response : r;
+        const txt = typeof resp === 'string' ? resp : JSON.stringify(resp);
+        let j = null; try { j = resp && typeof resp === 'object' && resp.fala ? resp : JSON.parse((txt.match(/\{[\s\S]*\}/) || ['{}'])[0]); } catch (_) { j = null; }
+        const fala = String(j && j.fala || txt.replace(/[{}"]/g, '')).slice(0, 500);
+        let licao = null;
+        if (j && j.licao && j.licao.texto) {
+          const c = String(j.licao.classe || '').trim().toUpperCase().slice(0, 1);
+          licao = { classe: ['A', 'B', 'C', 'D'].includes(c) ? c : null, texto: String(j.licao.texto).slice(0, 300) };
+          const lr = await DB.prepare('insert into qual_licao(classe, licao, foto, usuario_nome) values(?,?,?,?)').bind(licao.classe, licao.texto, fotos[fotos.length - 1] || null, usuario.nome || null).run();
+          licao.id = lr.meta.last_row_id;
+        }
+        return json(req, { fala, licao });
+      }
+      // 21/12/2026: lições da conversa: listar e apagar (apagar = ativo 0, pra não perder o histórico)
+      if (p === '/api/qualidade/licoes' && req.method === 'GET') {
+        await DB.prepare("create table if not exists qual_licao (id integer primary key, classe text, licao text not null, foto text, usuario_nome text, ativo int not null default 1, criado_em text default (datetime('now')))").run();
+        return json(req, await all(DB, 'select id, classe, licao, usuario_nome, criado_em from qual_licao where ativo=1 order by id desc limit 200'));
+      }
+      if ((m = p.match(/^\/api\/qualidade\/licoes\/(\d+)\/apagar$/)) && req.method === 'POST') {
+        await DB.prepare('update qual_licao set ativo=0 where id=?').bind(Number(m[1])).run();
+        return json(req, { ok: true });
+      }
       if (p === '/api/qualidade/scan' && req.method === 'POST') {
         // 21/12/2026: "Classificação" da tela Qualidade: só a IA dizer a classe de uma peça qualquer, sem OP (manda item_id em vez de codigo)
         const o = body.codigo ? await one(DB, 'select o.id, o.codigo, i.nome item from op o join item i on i.id=o.item_id where o.codigo=?', Number(body.codigo))
