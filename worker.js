@@ -3257,8 +3257,10 @@ const app = {
         return json(req, { ok: true, id: r.meta.last_row_id });
       }
       if (p === '/api/qualidade/scan' && req.method === 'POST') {
-        const o = await one(DB, 'select o.id, o.codigo, i.nome item from op o join item i on i.id=o.item_id where o.codigo=?', Number(body.codigo));
-        if (!o) return json(req, { erro: 'OP não encontrada' }, 404);
+        // 21/12/2026: "Classificação" da tela Qualidade: só a IA dizer a classe de uma peça qualquer, sem OP (manda item_id em vez de codigo)
+        const o = body.codigo ? await one(DB, 'select o.id, o.codigo, i.nome item from op o join item i on i.id=o.item_id where o.codigo=?', Number(body.codigo))
+          : body.item_id ? await one(DB, 'select null id, null codigo, nome item from item where id=?', Number(body.item_id)) : null;
+        if (!o) return json(req, { erro: body.codigo ? 'OP não encontrada' : 'Escolha a peça' }, 404);
         let fotos = Array.isArray(body.fotos) ? body.fotos.filter(f => String(f).startsWith('data:image/jpeg;base64,') && f.length < 1500000) : [];
         if (!fotos.length && Array.isArray(body.foto_ids) && usuario.admin) { const ids = body.foto_ids.map(Number).filter(Boolean).slice(0, 6); if (ids.length) fotos = (await all(DB, `select dados from foto where id in (${ids.join(',')})`)).map(x => x.dados); }
         if (!fotos.length) return json(req, { erro: 'Sem fotos pra analisar' }, 400);
