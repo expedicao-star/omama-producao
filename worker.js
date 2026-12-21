@@ -3274,10 +3274,12 @@ Como responder:
 - Português do Brasil, informal, frases curtas, no máximo 2 ou 3 frases, porque vai ser lido em voz alta. Sem markdown, sem lista, sem emoji.
 - Fale só do que dá pra ver nas imagens. Se não der pra ver direito, peça pra chegar mais perto, virar a peça ou melhorar a luz. Não invente defeito.
 - Quando perguntarem a classe, diga a letra e o motivo em poucas palavras.
-- Quando a pessoa te ENSINAR algo (uma regra, o nome de um defeito, por que uma peça é de tal classe), confirme com suas palavras e devolva a lição.
+- Quando a pessoa te ENSINAR algo (uma regra, o nome de um defeito, por que uma peça é de tal classe, o que é ou não é defeito), confirme com suas palavras e devolva a lição. Frases como "isso é...", "isso não é defeito", "essa é B porque...", "quando tiver X é classe Y" são ensinamento: aí licao NÃO pode ser null.
 Responda só um JSON, sem texto antes nem depois: {"fala":"o que você vai falar","licao":null} ou, quando aprendeu algo, {"fala":"...","licao":{"classe":"A|B|C|D ou null","texto":"a regra, curta e geral, pra lembrar depois"}}`;
-        const content = [{ type: 'text', text: texto }, ...fotos.map(u => ({ type: 'image_url', image_url: { url: u } }))];
-        let r; try { r = await env.AI.run(SCAN_MODELO, { messages: [{ role: 'system', content: sys }, ...hist, { role: 'user', content }], max_tokens: 250, temperature: 0.3 }); } catch (e) { return json(req, { erro: 'A IA não respondeu: ' + String(e && e.message || e).slice(0, 200) }, 502); }
+        const content = [{ type: 'text', text: texto + (fotos.length ? '' : '\n[sem imagem da câmera agora: diga que não está vendo]') }, ...fotos.map(u => ({ type: 'image_url', image_url: { url: u } }))];
+        const MODS = { scout: SCAN_MODELO, gemma: '@cf/google/gemma-3-12b-it', mistral: '@cf/mistralai/mistral-small-3.1-24b-instruct' };
+        const mod = (usuario.admin && MODS[body.modelo]) || SCAN_MODELO;
+        let r; try { r = await env.AI.run(mod, { messages: [{ role: 'system', content: sys }, ...hist, { role: 'user', content }], max_tokens: 160, temperature: 0.3 }); } catch (e) { return json(req, { erro: 'A IA não respondeu: ' + String(e && e.message || e).slice(0, 200) }, 502); }
         const resp = r && r.response !== undefined ? r.response : r;
         const txt = typeof resp === 'string' ? resp : JSON.stringify(resp);
         let j = null; try { j = resp && typeof resp === 'object' && resp.fala ? resp : JSON.parse((txt.match(/\{[\s\S]*\}/) || ['{}'])[0]); } catch (_) { j = null; }
