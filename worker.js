@@ -3277,8 +3277,9 @@ Como responder:
 - Quando a pessoa te ENSINAR algo (uma regra, o nome de um defeito, por que uma peça é de tal classe, o que é ou não é defeito), confirme com suas palavras e devolva a lição. Frases como "isso é...", "isso não é defeito", "essa é B porque...", "quando tiver X é classe Y" são ensinamento: aí licao NÃO pode ser null.
 Responda só um JSON, sem texto antes nem depois: {"fala":"o que você vai falar","licao":null} ou, quando aprendeu algo, {"fala":"...","licao":{"classe":"A|B|C|D ou null","texto":"a regra, curta e geral, pra lembrar depois"}}`;
         const content = [{ type: 'text', text: texto + (fotos.length ? '' : '\n[sem imagem da câmera agora: diga que não está vendo]') }, ...fotos.map(u => ({ type: 'image_url', image_url: { url: u } }))];
-        const MODS = { scout: SCAN_MODELO, gemma: '@cf/google/gemma-3-12b-it', mistral: '@cf/mistralai/mistral-small-3.1-24b-instruct' };
-        const mod = (usuario.admin && MODS[body.modelo]) || SCAN_MODELO;
+        // 21/12/2026: Mistral Small respondeu em 3 a 4 s e guardou a lição; o Llama 4 Scout levou 7 s e ignorou a lição
+        const MODS = { scout: SCAN_MODELO, mistral: '@cf/mistralai/mistral-small-3.1-24b-instruct' };
+        const mod = (usuario.admin && MODS[body.modelo]) || MODS.mistral;
         let r; try { r = await env.AI.run(mod, { messages: [{ role: 'system', content: sys }, ...hist, { role: 'user', content }], max_tokens: 160, temperature: 0.3 }); } catch (e) { return json(req, { erro: 'A IA não respondeu: ' + String(e && e.message || e).slice(0, 200) }, 502); }
         const resp = r && r.response !== undefined ? r.response : r;
         const txt = typeof resp === 'string' ? resp : JSON.stringify(resp);
