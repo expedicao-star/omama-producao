@@ -1455,9 +1455,22 @@ const histInsumo=tenta(async id=>{ const l=await api('/api/insumos/movs'+(id?'?i
 // ===== controle de qualidade (A/B/C/D por peça; só registro)
 const CLC={A:['#2e9e5b','Perfeita'],B:['#2f6fd1','Detalhe leve'],C:['#d89a1c','Detalhe visível'],D:['#d14343','Problema']};
 const clTag=(c,n)=>`<span style="display:inline-block;padding:2px 8px;border-radius:6px;font-weight:800;background:${CLC[c][0]}22;color:${CLC[c][0]}">${n!=null?n+' ':''}${c}</span>`;
+// 21/12/2026: Classificação: escolhe a peça, fotografa e a IA diz a classe. Não mexe em OP nem em estoque.
+async function classificacao(){
+  const it=(await api('/api/itens?tipo=Produto')).filter(i=>i.ativo!==0);
+  modal(`<div class="row" style="justify-content:space-between"><h2 style="margin:0">Classificação</h2><button class="btn sec sm" id="clx">Fechar</button></div>
+    <div class="mut" style="margin:6px 0 10px">Qual é a peça? A IA olha as fotos e diz a classe. Não mexe em OP nem em estoque.</div>
+    <input id="clb" list="cll" placeholder="Digite o modelo e a madeira, ex.: Curió Sucupira" style="width:100%;font-size:17px;padding:12px">
+    <datalist id="cll">${it.map(i=>`<option value="${esc(i.nome)}">`).join('')}</datalist>
+    <button class="btn" id="clok" style="width:100%;min-height:52px;margin-top:10px">📷 Fotografar</button>`);
+  $('#clx').onclick=()=>modal(''); $('#clb').focus();
+  $('#clok').onclick=async()=>{ const i=it.find(x=>x.nome===$('#clb').value.trim()); if(!i) return toast('Escolha a peça da lista',1);
+    for(;;){ const r=await scannerUI(null,1,i.nome,i.id,true); if(!r||!r.de_novo) break; } };
+}
 async function tQual(){
   const [de,ate]=periodo(); S.qaba=S.qaba||'pend';
   app.innerHTML=`<div class="row" style="justify-content:space-between"><h2 style="margin:0">Qualidade · ${brData(de)}${de!==ate?' a '+brData(ate):''}</h2><div class="row">${['dia','semana','mes'].map(p=>`<button class="btn ${S.per===p?'':'sec'} sm" data-p="${p}">${p==='mes'?'Mês':p[0].toUpperCase()+p.slice(1)}</button>`).join('')}${perNav()}</div></div>
+    <div style="text-align:right;margin-top:8px"><button class="btn" id="qclas" style="min-height:48px">📷 Classificação</button></div>
     <div id="qcq"></div>
     <div id="qr" class="vazio">Carregando…</div>
     <div class="row" style="justify-content:space-between;margin-top:18px"><div class="row">${[['pend','Finalizadas sem classe'],['feitas','Classificadas']].map(([k,n])=>`<button class="btn ${S.qaba===k?'':'sec'} sm" data-q="${k}">${n}</button>`).join('')}</div>
@@ -1466,6 +1479,7 @@ async function tQual(){
     <details style="margin-top:10px"><summary class="mut" style="cursor:pointer;font-size:12px">Como funciona</summary><p class="mut" style="font-size:12px">Acabou o Acabamento (ou o Retrabalho), a peça aparece em "Esperando classificação". Ao classificar, a OP fecha e a peça entra no P.A.: ${['A','B','C','D'].map(c=>clTag(c)+' '+CLC[c][1]).join(' · ')}. Reprovada vai pro Defeito e vira RT. "Finalizadas sem classe" mostra OPs antigas, finalizadas antes da classe ser obrigatória.</p></details>`;
   app.querySelectorAll('[data-q]').forEach(b=>b.onclick=()=>{S.qaba=b.dataset.q; tQual();});
   app.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{S.per=b.dataset.p; S.pRef=null; tQual();}); ligaPerNav(tQual);
+  $('#qclas').onclick=classificacao;
   const [l,r,hj]=await Promise.all([api('/api/qualidade?dias=120'),api(`/api/qualidade/resumo?de=${de}&ate=${ate}`),api('/api/hoje').catch(()=>({cq:[]}))]);
   // 18/12/2026: fila do Controle de qualidade (saiu do Kanban). Mais antiga primeiro.
   const fila=(hj.cq||[]).slice().sort((a,b)=>String(a.ult||'').localeCompare(String(b.ult||''))), dd=s=>s?Math.max(0,Math.floor((Date.now()-new Date(String(s).replace(' ','T')+'Z'))/864e5)):0;
@@ -1495,9 +1509,10 @@ async function tQual(){
 }
 // 18/12/2026: scanner do CQ — vídeo de até 20 s pela câmera, tira 10 fotos, a IA sugere a classe e a pessoa confirma ou troca.
 // scannerUI devolve {classe, fotos, scan_id} (ou null se cancelar). Usado ao finalizar o Controle de qualidade (entrada no P.A.) e na aba Qualidade.
-function scannerUI(codigo,numero,item){ return new Promise(res=>{ (async()=>{
+// 21/12/2026: scannerUI(null,1,item,item_id,true) = só a IA dizer a classe (aba Classificação), sem OP e sem gravar classe
+function scannerUI(codigo,numero,item,item_id,soDiz){ return new Promise(res=>{ (async()=>{
   const N=10, fotos=[]; let stream=null, feito=false;
-  modal(`<div class="row" style="justify-content:space-between"><div><h2 style="margin:0">Fotografar · ${nomeOp(codigo)}${numero>1?' · peça '+numero:''}</h2><div class="mut">${esc(item||'')}</div></div><button class="btn sec sm" id="scx">Cancelar</button></div>
+  modal(`<div class="row" style="justify-content:space-between"><div><h2 style="margin:0">${codigo?`Fotografar · ${nomeOp(codigo)}${numero>1?' · peça '+numero:''}`:'Classificação'}</h2><div class="mut">${esc(item||'')}</div></div><button class="btn sec sm" id="scx">Cancelar</button></div>
     <div style="position:relative;margin-top:10px;background:#000;border-radius:14px;overflow:hidden;min-height:200px"><video id="scv" playsinline muted autoplay style="width:100%;display:block;max-height:52vh;object-fit:cover"></video><div id="sct" style="position:absolute;inset:0;background:#fff;opacity:0;transition:opacity .15s;pointer-events:none"></div></div>
     <div id="scf" style="display:flex;gap:6px;margin-top:8px;overflow-x:auto"></div>
     <div id="scm" style="margin:10px 0" class="mut">Tire uma foto da peça inteira e fotos de perto de cada detalhe (rachadura, mancha, remendo). Boa luz.</div>
@@ -1513,10 +1528,12 @@ function scannerUI(codigo,numero,item){ return new Promise(res=>{ (async()=>{
   const tira=()=>{ if(!v.videoWidth||fotos.length>=N) return; const s=Math.min(1,1280/Math.max(v.videoWidth,v.videoHeight)), c=document.createElement('canvas'); c.width=Math.round(v.videoWidth*s); c.height=Math.round(v.videoHeight*s); c.getContext('2d').drawImage(v,0,0,c.width,c.height); fotos.push(c.toDataURL('image/jpeg',0.82)); const f=$('#sct'); f.style.opacity=.8; setTimeout(()=>f.style.opacity=0,120); mostra(); };
   const fim=async()=>{ if(feito||!fotos.length) return; feito=true; fecha(); $('#scgo').parentElement.style.display='none'; v.parentElement.style.display='none'; $('#scf').style.display='none'; $('#scm').innerHTML='<b>Analisando a peça…</b>';
     const pick=fotos.length<=7?fotos:[0,1,2,3,4,5,6].map(i=>fotos[Math.round(i*(fotos.length-1)/6)]);
-    let r; try{ r=await api('/api/qualidade/scan',{codigo,numero,fotos:pick}); }catch(e){ r={erro:e.message}; }
+    let r; try{ r=await api('/api/qualidade/scan',codigo?{codigo,numero,fotos:pick}:{item_id,numero:1,fotos:pick}); }catch(e){ r={erro:e.message}; }
     const sug=r&&r.classe;
     $('#scm').className=''; $('#scm').innerHTML=`${sug?`<div style="display:flex;gap:14px;align-items:center"><span style="font-size:60px;font-weight:900;line-height:1;color:${CLC[sug][0]}">${sug}</span><div><b>Sugestão da IA</b><div>${esc(r.motivo||'')}</div>${r.confianca?`<div class="mut" style="font-size:12px">confiança ${Math.round(r.confianca)}%</div>`:''}</div></div>`:`<b class="midc">${r&&r.motivo?esc(r.motivo):'A IA não deu uma classe'+(r&&r.erro?': '+esc(r.erro):'')+'. Escolha você.'}</b>`}
       <div style="margin:14px 0 6px;font-weight:700">Qual é a classe? Confirme ou troque:</div><div style="display:flex;gap:8px">${['A','B','C','D'].map(c=>`<button class="btn" data-sc="${c}" title="${CLC[c][1]}" style="flex:1;min-height:58px;font-size:24px;font-weight:900;${c===sug?`background:${CLC[c][0]};color:#fff`:`background:${CLC[c][0]}1a;color:${CLC[c][0]}`}">${c}</button>`).join('')}</div>`;
+    if(soDiz){ const q=$('#scm').querySelector('div[style*="margin:14px 0 6px"]'); if(q){ q.nextElementSibling.remove(); q.outerHTML=`<div class="row" style="gap:8px;margin-top:14px"><button class="btn" id="scde" style="flex:1;min-height:52px">Classificar outra</button><button class="btn sec" id="scfe" style="flex:1;min-height:52px">Fechar</button></div>`; }
+      if($('#scde')) $('#scde').onclick=()=>{ modal(''); res({de_novo:true}); }; if($('#scfe')) $('#scfe').onclick=()=>{ modal(''); res(null); }; return; }
     document.querySelectorAll('#modal [data-sc]').forEach(b=>b.onclick=()=>{ modal(''); res({classe:b.dataset.sc,fotos,scan_id:r&&r.scan_id,sugerida:sug}); }); };
   $('#scgo').onclick=tira; $('#scok').onclick=fim;
 })(); }); }
