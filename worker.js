@@ -2091,7 +2091,7 @@ const app = {
         const verbo = { iniciar: 'iniciou', pausar: 'pausou', finalizar: 'finalizou', reabrir: 'reabriu' }[acao];
         const motivoPausa = acao === 'pausar' ? ` (motivo: ${String(body.motivo).trim()}${body.obs ? ' – ' + String(body.obs).trim() : ''})` : acao === 'reabrir' ? ` (motivo: ${String(body.motivo).trim()}; o tempo de antes ficou guardado e o retoque conta do zero)` : '';
         const pausaSt = acao === 'pausar'
-          ? [DB.prepare('insert into op_pausa(op_operacao_id, motivo, obs, funcionario_id) values(?,?,?,?)').bind(oo.id, String(body.motivo).trim(), body.obs ? String(body.obs).trim() : null, oo.funcionario_id || null)]
+          ? [DB.prepare('insert into op_pausa(op_operacao_id, motivo, obs, funcionario_id, codigo) values(?,?,?,?,?)').bind(oo.id, String(body.motivo).trim(), body.obs ? String(body.obs).trim() : null, oo.funcionario_id || null, (String(body.motivo).trim().match(/^(P\d\d)\b/) || [])[1] || null)]
           : ['iniciar', 'finalizar'].includes(acao) ? [DB.prepare("update op_pausa set fim=datetime('now') where op_operacao_id=? and fim is null").bind(oo.id)] : [];
         const semTempo = oo.so_clique ? '' : generico ? ' (sem registro: tempo padrão usado como estimado)' : acao === 'finalizar' && !oo.espera && oo.status === 'pendente' ? ' (sem registro de tempo: não foi iniciada)' : '';
         await DB.batch([upd, ...pausaSt, evento(DB, oo.op_id, `${quem} ${verbo} ${oo.nome}${semTempo}${motivoPausa}`)]);
