@@ -1227,6 +1227,25 @@ const app = {
         return json(req, { rows: (await env.DB.prepare(`select * from "${t}" order by rowid limit ? offset ?`).bind(lim, off).all()).results });
       }
       // ---------- usuários
+      // 22/12/2026: estufa por lote (apontamento novo). Umidade e peso de cada peça na entrada e na saída.
+      if (p === '/api/estufa' && req.method === 'GET') {
+        return json(req, await all(DB, `select ep.id, ep.lote_id, l.linha, l.entrada_em lote_em, ep.op_id, o.codigo, i.nome item_nome, ep.umidade_ent, ep.peso_ent, ep.entrada_em, ep.umidade_sai, ep.peso_sai, ep.saida_em
+          from estufa_peca ep join estufa_lote l on l.id=ep.lote_id join op o on o.id=ep.op_id join item i on i.id=o.item_id
+          where ep.saida_em is null or ep.saida_em >= datetime('now','-2 days') order by l.id desc, i.nome`));
+      }
+      if (p === '/api/estufa/entrada' && req.method === 'POST') {
+        const pecas = Array.isArray(body.pecas) ? body.pecas.filter(x => x && x.op_id) : [];
+        if (!pecas.length) return json(req, { erro: 'Escolha pelo menos uma peça' }, 400);
+        const nome = (usuario && usuario.nome) || null, n = x => (x === '' || x === null || x === undefined || isNaN(+x)) ? null : +x;
+        const l = await DB.prepare('insert into estufa_lote(linha, obs, criado_nome) values(?,?,?) returning id').bind(body.linha === 'cm' ? 'cm' : 'bf', body.obs || null, nome).first();
+        await DB.batch(pecas.map(x => DB.prepare('insert into estufa_peca(lote_id, op_id, umidade_ent, peso_ent, usuario_nome) values(?,?,?,?,?)').bind(l.id, +x.op_id, n(x.umidade), n(x.peso), nome)));
+        return json(req, { ok: true, lote_id: l.id });
+      }
+      if (p === '/api/estufa/saida' && req.method === 'POST') {
+        const n = x => (x === '' || x === null || x === undefined || isNaN(+x)) ? null : +x;
+        const r = await DB.prepare("update estufa_peca set umidade_sai=?, peso_sai=?, saida_em=datetime('now'), usuario_nome=coalesce(?, usuario_nome) where op_id=? and saida_em is null").bind(n(body.umidade), n(body.peso), (usuario && usuario.nome) || null, +body.op_id).run();
+        return json(req, { ok: true, achou: r.meta.changes });
+      }
       if (p === '/api/processo2027') {
       // passo 1 do processo 2027 (22/12): só leitura, pra conferir o que foi criado no banco
         const [cods, comps, bc, bt, lotes] = await Promise.all(['select tipo, count(*) n from codigo_senai group by tipo', 'select * from componente', 'select * from banco_componente order by modelo, letra', 'select * from banco_tempo order by modelo, letra, etapa', 'select count(*) n from estufa_lote'].map(s => DB.prepare(s).all().then(r => r.results)));
@@ -2352,7 +2371,7 @@ const app = {
       }
       if (p === '/api/fila') {
         const setor = Number(q('setor_id'));
-        const r = await all(DB, `select oo.id, oo.status, oo.ordem, oo.tempo_unit_min, oo.minutos, oo.inicio_atual, t.nome operacao, t.setor_id, t.so_clique, oo.operacao_tipo_id, op.item_id,
+        const r = await all(DB, `select oo.id, oo.op_id, oo.status, oo.ordem, oo.tempo_unit_min, oo.minutos, oo.inicio_atual, t.nome operacao, t.setor_id, t.so_clique, oo.operacao_tipo_id, op.item_id,
             op.codigo, op.qtd, op.previsao_fim, op.motivo, i.nome item_nome, f.nome funcionario, oo.funcionario_id,
             (select pd.prioridade from pedido_item pi join pedido pd on pd.id=pi.pedido_id where pi.id=op.pedido_item_id) prioridade,
             (select pd.posicao from pedido_item pi join pedido pd on pd.id=pi.pedido_id where pi.id=op.pedido_item_id) posicao,
