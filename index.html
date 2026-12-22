@@ -405,7 +405,7 @@ async function tAp27(){
   S.a27l=S.a27l||'cm'; S.a27v=S.a27v||'p'; S.a27q=S.a27q||'';
   document.body.classList.add('tv','kiosk');
   const setores=B.setores.filter(s=>s.producao!==0).map(s=>s.id);
-  const listas=await Promise.all([...setores,0].map(id=>api('/api/fila?setor_id='+id).catch(()=>[])));
+  const [listas,EST]=await Promise.all([Promise.all([...setores,0].map(id=>api('/api/fila?setor_id='+id).catch(()=>[]))),api('/api/estufa').catch(()=>[])]);
   const tudo=listas.flat().filter(o=>o.operacao_tipo_id!==9), L=tudo.filter(o=>ap27Linha(o)===S.a27l);
   const q=S.a27q.trim().toLowerCase(), bate=o=>!q||(nomeOp(o.codigo)+' '+o.codigo+' '+o.item_nome+' '+(o.funcionario||'')+' '+(o.pedido_numero||'')).toLowerCase().includes(q);
   const seg=(it,k)=>`<nav style="display:flex;background:#F0EBFB;border-radius:12px;padding:4px;gap:4px">${it.map(([v,n])=>`<button data-${k}="${v}" style="min-height:44px;padding:0 16px;border:0;border-radius:9px;font-size:16px;cursor:pointer;${S['a27'+k]===v?'background:#6D3FD9;color:#fff;font-weight:700':'background:transparent;color:#4A3F66;font-weight:600'}">${n}</button>`).join('')}</nav>`;
@@ -426,10 +426,12 @@ async function tAp27(){
     const el=$('#a27'); if(!el) return;
     if(S.a27v==='e'){
       const cols=AP27_COLS[S.a27l].map(([ids,n],i)=>[n,L.filter(o=>ids.includes(o.operacao_tipo_id)&&bate(o)),i]).filter(([n,l,i])=>i<AP27_FIXAS[S.a27l]||l.length);
-      const kc=o=>{ const [bg,fg,t]=ap27Cor[o.status]||ap27Cor.pendente; return `<button data-o="${o.id}" style="text-align:left;background:#fff;border:0;border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:4px;min-height:44px;cursor:pointer;width:100%"><span style="font-size:12px;font-weight:700;color:${fg}">${t}${o.funcionario?' · '+esc(o.funcionario):''}</span><b style="font-size:14px;line-height:1.25">${esc(o.item_nome)}</b><span style="font-size:13px;color:#4A3F66">${nomeOp(o.codigo)}${o.pedido_numero?' · Ped. '+esc(o.pedido_numero):''}</span></button>`; };
+      const kc=o=>{ let [bg,fg,t]=ap27Cor[o.status]||ap27Cor.pendente; if([3,4,5].includes(o.operacao_tipo_id)&&o.status!=='pendente'){ const d=Math.floor(decorrido(o)/1440); t=(o.operacao_tipo_id===4?'Na estufa':'Esperando')+' · '+(d?d+(d===1?' dia':' dias'):'hoje'); fg='#4A3F66'; } return `<button data-o="${o.id}" style="text-align:left;background:#fff;border:0;border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:4px;min-height:44px;cursor:pointer;width:100%"><span style="font-size:12px;font-weight:700;color:${fg}">${t}${o.funcionario?' · '+esc(o.funcionario):''}</span><b style="font-size:14px;line-height:1.25">${esc(o.item_nome)}</b><span style="font-size:13px;color:#4A3F66">${nomeOp(o.codigo)}${o.pedido_numero?' · Ped. '+esc(o.pedido_numero):''}</span></button>`; };
       el.innerHTML=`<div style="display:grid;grid-template-columns:repeat(${cols.length},minmax(150px,1fr));gap:7px;overflow-x:auto;align-items:start">${cols.map(([n,l])=>{ const np=l.filter(o=>o.status==='produzindo').length, ab=S['a27x'+n];
-        return `<section style="background:#EDE8F8;border-radius:12px;padding:8px;display:flex;flex-direction:column;gap:7px"><div><h3 style="margin:0;font-size:15px;line-height:1.2">${n}</h3><div style="font-size:13px;color:#4A3F66">${l.length} ${l.length===1?'peça':'peças'}${np?' · '+np+' produzindo':''}</div></div>${(ab?l:l.slice(0,6)).map(kc).join('')}${l.length>6&&!ab?`<button data-mais="${esc(n)}" style="min-height:44px;border-radius:10px;font-size:14px;font-weight:700;color:#4A3F66;border:1.5px dashed #CFC4EC;background:transparent;cursor:pointer">+ ${l.length-6} mais</button>`:''}</section>`; }).join('')}</div>`;
+        return `<section style="background:#EDE8F8;border-radius:12px;padding:8px;display:flex;flex-direction:column;gap:7px"><div><h3 style="margin:0;font-size:15px;line-height:1.2">${n}</h3><div style="font-size:13px;color:#4A3F66">${l.length} ${l.length===1?'peça':'peças'}${np&&n!=='Estufa'?' · '+np+' produzindo':''}</div></div>${n==='Aguardando estufa'&&l.length?`<button id="a27ent" style="min-height:48px;border-radius:10px;font-size:15px;font-weight:800;color:#fff;background:#6D3FD9;border:0;cursor:pointer">Colocar na estufa</button>`:''}${n==='Estufa'?lotes(l):(ab?l:l.slice(0,6)).map(kc).join('')}${l.length>6&&!ab&&n!=='Estufa'?`<button data-mais="${esc(n)}" style="min-height:44px;border-radius:10px;font-size:14px;font-weight:700;color:#4A3F66;border:1.5px dashed #CFC4EC;background:transparent;cursor:pointer">+ ${l.length-6} mais</button>`:''}</section>`; }).join('')}</div>`;
       el.querySelectorAll('[data-mais]').forEach(b=>b.onclick=()=>{ S['a27x'+b.dataset.mais]=1; desenha(); });
+      if($('#a27ent')) $('#a27ent').onclick=entrada;
+      el.querySelectorAll('[data-lote]').forEach(b=>b.onclick=()=>verLote(b.dataset.lote));
       el.querySelectorAll('[data-o]').forEach(b=>b.onclick=()=>folha(L.find(o=>o.id===+b.dataset.o)));
       return;
     }
@@ -454,6 +456,57 @@ async function tAp27(){
     if($('#a27m')) $('#a27m').onclick=()=>{ S.a27pAll=1; desenha(); };
     el.querySelectorAll('[data-oo]').forEach(b=>b.onclick=()=>acao(tudo.find(o=>o.id===+b.dataset.oo),b.dataset.a,depois));
     el.querySelectorAll('[data-ini]').forEach(b=>b.onclick=()=>escolherPeca(gente.find(f=>f.id===+b.dataset.ini)));
+  }
+
+  // ---- Estufa por lote (22/12/2026): entra em lote com umidade e peso; sai peça por peça, também com umidade e peso
+  const naEstufa=()=>L.filter(o=>o.operacao_tipo_id===4);
+  const loteDe=o=>{ const e=EST.find(x=>x.op_id===o.op_id&&!x.saida_em); return e?e.lote_id:0; };
+  function lotes(l){ const g={}; l.forEach(o=>{ const k=loteDe(o); (g[k]=g[k]||[]).push(o); });
+    return Object.keys(g).sort((a,b)=>b-a).map(k=>{ const ps=g[k], e=EST.find(x=>x.lote_id===+k), d=e?Math.floor((Date.now()-new Date(e.lote_em.replace(' ','T')+'Z'))/864e5):null;
+      return `<button data-lote="${k}" style="text-align:left;background:#fff;border:0;border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:4px;min-height:44px;cursor:pointer;width:100%"><span style="font-size:12px;font-weight:700;color:#4A3F66">${+k?'Lote '+k+' · '+brData(e.lote_em.slice(0,10))+(d!==null?' · '+(d?d+(d===1?' dia':' dias'):'hoje'):''):'Sem lote (entrou antes)'}</span><b style="font-size:14px">${ps.length} ${ps.length===1?'peça':'peças'}</b><span style="font-size:13px;color:#6D3FD9;font-weight:700">Ver e retirar →</span></button>`; }).join(''); }
+  const num=v=>{ v=String(v||'').replace(',','.').trim(); return v===''?null:+v; };
+  function entrada(){
+    const l=L.filter(o=>o.operacao_tipo_id===3); const sel=new Set();
+    modal(`<div class="row" style="justify-content:space-between"><h2 style="margin:0">Colocar na estufa</h2><button class="btn sec" id="mx" style="min-height:44px">Voltar</button></div>
+      <div class="mut" style="margin:6px 0 10px">Marque as peças que entraram agora. Anote a umidade e o peso de cada uma.</div>
+      <button class="btn sec" id="etodas" style="min-height:44px;margin-bottom:8px">Marcar todas (${l.length})</button>
+      <div style="max-height:55vh;overflow:auto">${l.map(o=>`<div data-e="${o.id}" style="display:flex;align-items:center;gap:10px;border:1.5px solid #E4DEF3;border-radius:12px;padding:8px 12px;margin-bottom:6px;min-height:56px"><input type="checkbox" style="width:26px;height:26px" aria-label="Marcar ${esc(o.item_nome)}"><div style="flex:1;min-width:160px"><b>${esc(o.item_nome)}</b><div class="mut">${nomeOp(o.codigo)}</div></div><input inputmode="decimal" data-u placeholder="Umidade %" style="width:110px;min-height:44px"><input inputmode="decimal" data-p placeholder="Peso kg" style="width:100px;min-height:44px"></div>`).join('')}</div>
+      <div class="row" style="margin-top:10px"><button class="btn" id="eok" disabled style="min-height:52px;font-size:17px">Colocar 0 peças</button></div>`);
+    const at=()=>{ const n=sel.size; $('#eok').disabled=!n; $('#eok').textContent=`Colocar ${n} ${n===1?'peça':'peças'}`; };
+    document.querySelectorAll('#modal [data-e]').forEach(r=>{ const c=r.querySelector('[type=checkbox]'); c.onchange=()=>{ c.checked?sel.add(+r.dataset.e):sel.delete(+r.dataset.e); at(); }; r.querySelectorAll('[data-u],[data-p]').forEach(i=>i.oninput=()=>{ if(!c.checked){ c.checked=true; sel.add(+r.dataset.e); at(); } }); });
+    $('#etodas').onclick=()=>{ document.querySelectorAll('#modal [data-e] [type=checkbox]').forEach(c=>{ c.checked=true; sel.add(+c.closest('[data-e]').dataset.e); }); at(); };
+    $('#mx').onclick=()=>modal('');
+    $('#eok').onclick=tenta(async()=>{
+      const itens=[...sel].map(id=>{ const r=document.querySelector(`#modal [data-e="${id}"]`), o=l.find(x=>x.id===id); return {o,umidade:num(r.querySelector('[data-u]').value),peso:num(r.querySelector('[data-p]').value)}; });
+      if(itens.some(x=>(x.umidade!==null&&(isNaN(x.umidade)||x.umidade<0||x.umidade>100))||(x.peso!==null&&(isNaN(x.peso)||x.peso<0)))) return toast('Umidade de 0 a 100 e peso em kg',1);
+      $('#eok').disabled=true; $('#eok').textContent='Colocando…';
+      for(const x of itens) await api(`/api/operacoes/${x.o.id}/finalizar`,{funcionario_id:null});
+      const esp=await api('/api/fila?setor_id=0');
+      for(const x of itens){ const e=esp.find(k=>k.op_id===x.o.op_id&&k.operacao_tipo_id===4&&k.status==='pendente'); if(e) await api(`/api/operacoes/${e.id}/iniciar`,{funcionario_id:null}); }
+      await api('/api/estufa/entrada',{linha:S.a27l,pecas:itens.map(x=>({op_id:x.o.op_id,umidade:x.umidade,peso:x.peso}))});
+      modal(''); toast(`✓ ${itens.length} ${itens.length===1?'peça entrou':'peças entraram'} na estufa`); tAp27(); });
+  }
+  function verLote(k){
+    const ps=naEstufa().filter(o=>String(loteDe(o))===String(k)), med=o=>EST.find(x=>x.op_id===o.op_id&&!x.saida_em)||{};
+    modal(`<div class="row" style="justify-content:space-between"><h2 style="margin:0">${+k?'Lote '+k:'Na estufa sem lote'}</h2><button class="btn sec" id="mx" style="min-height:44px">Voltar</button></div>
+      <div class="mut" style="margin:6px 0 10px">${ps.length} ${ps.length===1?'peça':'peças'}. Toque em "Retirar" quando a peça sair da estufa.</div>
+      <div style="max-height:60vh;overflow:auto">${ps.map(o=>{ const m=med(o); return `<div style="display:flex;align-items:center;gap:10px;border:1.5px solid #E4DEF3;border-radius:12px;padding:8px 12px;margin-bottom:6px;min-height:56px"><div style="flex:1"><b>${esc(o.item_nome)}</b><div class="mut">${nomeOp(o.codigo)}${m.umidade_ent!=null?' · entrou com '+fmt(m.umidade_ent,1)+'%':''}${m.peso_ent!=null?' · '+fmt(m.peso_ent,2)+' kg':''}</div></div><button class="btn" data-r="${o.id}" style="min-height:48px;font-size:16px">Retirar</button></div>`; }).join('')||'<div class="vazio">Nenhuma peça nesse lote.</div>'}</div>`);
+    $('#mx').onclick=()=>modal('');
+    document.querySelectorAll('#modal [data-r]').forEach(b=>b.onclick=()=>retirar(ps.find(o=>o.id===+b.dataset.r),k));
+  }
+  function retirar(o,k){
+    modal(`<div class="row" style="justify-content:space-between"><h2 style="margin:0">Retirar da estufa</h2><button class="btn sec" id="mx" style="min-height:44px">Voltar</button></div>
+      <div style="font-size:17px;margin:8px 0"><b>${esc(o.item_nome)}</b> · ${nomeOp(o.codigo)}</div>
+      <div class="row" style="gap:10px"><label>Umidade na saída (%)<br><input id="ru" inputmode="decimal" style="min-height:48px;width:150px;font-size:18px"></label><label>Peso na saída (kg)<br><input id="rp" inputmode="decimal" style="min-height:48px;width:150px;font-size:18px"></label></div>
+      <div class="mut" style="margin-top:8px">A peça vai pra "Aguardando fase B".</div>
+      <div class="row" style="margin-top:12px"><button class="btn ok" id="rok" style="min-height:52px;font-size:17px">Retirar peça</button></div>`);
+    $('#mx').onclick=()=>verLote(k);
+    $('#rok').onclick=tenta(async()=>{ const u=num($('#ru').value), p=num($('#rp').value);
+      if((u!==null&&(isNaN(u)||u<0||u>100))||(p!==null&&(isNaN(p)||p<0))) return toast('Umidade de 0 a 100 e peso em kg',1);
+      $('#rok').disabled=true;
+      await api(`/api/operacoes/${o.id}/finalizar`,{funcionario_id:null});
+      await api('/api/estufa/saida',{op_id:o.op_id,umidade:u,peso:p});
+      modal(''); toast('✓ Saiu da estufa · '+nomeOp(o.codigo)); tAp27(); });
   }
   // Iniciar pela pessoa: mostra só as peças da linha que estão liberadas no setor dela (a ordem das etapas já vem travada da fila)
   function escolherPeca(f){
