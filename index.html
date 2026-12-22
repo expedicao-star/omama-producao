@@ -219,6 +219,7 @@ async function iniciar(){
   try{ if(!sessionStorage.getItem('intro')){ const ini=EU.admin?'hoje':pode('fila')?'fila':pode('com')?'com':null; if(ini&&pode(ini)) S.tab=ini; } }catch(e){}
   if(KIOSK()&&pode('fila')) S.tab='fila';
   if(!pode(S.tab)){ const t=MENU.flatMap(x=>x[1]).map(x=>x[0]).find(pode); S.tab=t||'nada'; }
+  if(location.hash==='#ap27'&&pode('ap27')) S.tab='ap27'; // prévia do apontamento novo (22/12/2026)
   const qi=(location.hash.match(/ins=(\d+)/)||[])[1]; if(qi&&pode('ins')){ if(!KIOSK()) S.tab='ins'; try{ history.replaceState(null,'',location.pathname+location.search); }catch(e){} } // veio do QR do insumo
   document.body.classList.add('logado'); menu(); render(); if(qi&&pode('ins')) rapidoInsumo(+qi); else intro().then(v=>{ if(!v) boasVindas(); }); iniciarAvisos();
 }
@@ -258,7 +259,7 @@ const MENU=[['Comercial',[['com','◆','Fila de pedidos'],['ped','✉','Pedidos'
 const MENU_FIN=[['Financeiro',[['resumo','◉','Resumo'],['cob','☎','Cobrança'],['lanc','☰','Lançamentos'],['fluxo','↗','Fluxo de caixa'],['dre','▤','DRE'],['conc','⇆','Conciliação'],['cad','◫','Contas e categorias']]]];
 const MENU_PERM=[['Comercial',[['com','◆','Fila de pedidos (mudar ordem e prazo), acompanhamento e estoque pra venda'],['ped','✉','Pedidos e clientes'],['exp','⇪','Expedição']]],...MENU.slice(1).map(([g,its])=>[g,its.filter(x=>!['mapa','apont','custo','mp','hoje'].includes(x[0])).map(x=>x[0]==='ponto'?['ponto','⏱','Relógio de ponto (tablet de bater ponto)']:x[0]==='pontoadm'?['pontoadm','◷','Ponto e banco de horas (ver batidas, fotos, espelho, liberar saída, configurar)']:x)]),['Financeiro',[['fin','$','Financeiro (tudo)']]]];
 let fechados=[]; try{ fechados=JSON.parse(ls.get('menuFechado')||'[]'); }catch(e){}
-const pode=t=>!!EU&&(['ponto','pontoadm'].includes(t)?!!(EU.admin||(EU.permissoes||[]).includes(t)):((/^com_/.test(t)&&(t='com'),t==='mapa'&&(t='painel'),t==='apont'&&(t='_admin'),t==='custo'&&(t='rel'),t==='cli'&&(t='ped'),(t==='orc'||t==='precos'||t==='proj')&&(t='ped'),t==='sep'&&(t=['com','ped','exp'].find(x=>EU.admin||(EU.permissoes||[]).includes(x))||'com'),t==='ins'&&(t='estoque'),t==='mp'&&(t='estoque'),t==='hoje'&&(t='painel'),EU.admin||(['usu','perm'].includes(t)?false:(EU.permissoes||[]).includes(t)))));
+const pode=t=>!!EU&&(['ponto','pontoadm'].includes(t)?!!(EU.admin||(EU.permissoes||[]).includes(t)):((/^com_/.test(t)&&(t='com'),t==='mapa'&&(t='painel'),t==='apont'&&(t='_admin'),t==='ap27'&&(t='fila'),t==='custo'&&(t='rel'),t==='cli'&&(t='ped'),(t==='orc'||t==='precos'||t==='proj')&&(t='ped'),t==='sep'&&(t=['com','ped','exp'].find(x=>EU.admin||(EU.permissoes||[]).includes(x))||'com'),t==='ins'&&(t='estoque'),t==='mp'&&(t='estoque'),t==='hoje'&&(t='painel'),EU.admin||(['usu','perm'].includes(t)?false:(EU.permissoes||[]).includes(t)))));
 function menu(){
   if(S.tab==='fin') S.tab='painel'; // financeiro fica no Sensio (30/11/2026)
   const fin=false; document.body.classList.toggle('fin',fin); if(fin&&!S.fsub) S.fsub=ls.get('fsub')||'resumo';
@@ -281,7 +282,7 @@ function menu(){
 }
 $('#hamb').onclick=()=>document.body.classList.toggle('menu');
 $('#sideBg').onclick=()=>document.body.classList.remove('menu');
-function render(){ if(!B) return; modal(''); const kq=S.tab==='fila'&&KIOSK(); if(!kq) document.body.classList.remove('kiosk'); if(S.tab!=='painel'&&S.tab!=='ponto'&&!kq) document.body.classList.remove('tv'); if(!pode(S.tab)){ app.innerHTML='<div class="card vazio">Você ainda não tem acesso a nenhuma tela. Peça ao administrador para liberar em Permissões.</div>'; return; } ({perm:tPerm, painel:()=>tPainel(true), pcp:tPcp, ent:tEntrada, sem:tSemana, usu:tUsuarios, fila:tFila, ops:tOps, ped:tComercial, exp:tExped, itens:tItens, estoque:tEstoque, inv:tInvent, defeitos:tDefeitos, func:tFuncionarios, assid:tAssid, rel:tRel, efic:tEfic, qual:tQual, fin:tFin, cli:tClientes, ins:tInsumos, mapa:tMapa, apont:tApont, custo:tCusto, mp:tMP, hoje:tHoje, ponto:tPonto, pontoadm:tPontoAdm, com:tFilaPed, com_acomp:tComercial, orc:tOrc, precos:tPrecos, proj:tProjecao, com_est:tComercial, sep:tSep})[S.tab](); }
+function render(){ if(!B) return; modal(''); const kq=(S.tab==='fila'&&KIOSK())||S.tab==='ap27'; if(!kq) document.body.classList.remove('kiosk'); if(S.tab!=='painel'&&S.tab!=='ponto'&&!kq) document.body.classList.remove('tv'); if(!pode(S.tab)){ app.innerHTML='<div class="card vazio">Você ainda não tem acesso a nenhuma tela. Peça ao administrador para liberar em Permissões.</div>'; return; } ({perm:tPerm, painel:()=>tPainel(true), pcp:tPcp, ent:tEntrada, sem:tSemana, usu:tUsuarios, fila:tFila, ops:tOps, ped:tComercial, exp:tExped, itens:tItens, estoque:tEstoque, inv:tInvent, defeitos:tDefeitos, func:tFuncionarios, assid:tAssid, rel:tRel, efic:tEfic, qual:tQual, fin:tFin, cli:tClientes, ins:tInsumos, mapa:tMapa, apont:tApont, ap27:tAp27, custo:tCusto, mp:tMP, hoje:tHoje, ponto:tPonto, pontoadm:tPontoAdm, com:tFilaPed, com_acomp:tComercial, orc:tOrc, precos:tPrecos, proj:tProjecao, com_est:tComercial, sep:tSep})[S.tab](); }
 setInterval(()=>{ $('#relogio').textContent=new Date().toLocaleString('pt-BR',{weekday:'short',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}); document.querySelectorAll('[data-tempo]').forEach(el=>{ const o=JSON.parse(el.dataset.tempo); el.textContent=dur(decorrido(o)); }); }, 15000);
 
 // ===== ações de operação (usadas na fila e na OP)
@@ -292,7 +293,7 @@ const acao = tenta(async (o, tipo, depois) => {
     let ocup=[], fora={ids:[]}; if(tipo==='iniciar') try{ [ocup,fora]=await Promise.all([api('/api/ocupados'),api('/api/ponto/fora').catch(()=>({ids:[]}))]); }catch(e){}
     const marca=l=>l.map(p=>{ const x=ocup.find(k=>k.funcionario_id===p.id); return x?{...p,off:true,sub:`ocupado: ${x.nome} da ${nomeOp(x.codigo)}`}:fora.ids.includes(p.id)?{...p,off:true,sub:'sem ponto batido'}:p; });
     const ops = o.status==='pendente' ? [...marca(pessoas(o.setor_id)), {id:-1,nome:'Operador',sub:'Já foi feita: finaliza com o tempo padrão'}] : marca(pessoas(o.setor_id));
-    funcionario_id = await escolher(tipo==='iniciar'?'Quem vai fazer?':'Quem fez?', ops);
+    funcionario_id = o._func || await escolher(tipo==='iniciar'?'Quem vai fazer?':'Quem fez?', ops);
     if (!funcionario_id) return;
     if (funcionario_id===-1) {
       if (!confirm('Finalizar essa etapa como "Operador"? Ela fica marcada como sem registro e o tempo padrão vira o tempo estimado.')) return;
@@ -303,7 +304,7 @@ const acao = tenta(async (o, tipo, depois) => {
   let reab={};
   if (tipo==='reabrir') { const k=await escolher('Por que vai reabrir?', [{id:1,nome:'Retoque',sub:'voltou do Controle de qualidade'},{id:2,nome:'Finalizou por engano'},{id:3,nome:'Defeito encontrado'},{id:4,nome:'Outro',sub:'escrever o motivo'}]); if(!k) return; let mt=['','Retoque pedido no Controle de qualidade','Finalizou por engano','Defeito encontrado'][k]; if(k===4){ mt=(prompt('Qual o motivo?')||'').trim(); if(!mt) return; } reab={motivo:mt}; }
   let pausa={};
-  if (tipo==='pausar') { pausa=await motivoPausa(o); if(!pausa) return; }
+  if (tipo==='pausar') { pausa=await (S.tab==='ap27'?motivoPausa27:motivoPausa)(o); if(!pausa) return; }
   let cq={};
   if (tipo==='finalizar' && (o.operacao_tipo_id===9||o.operacao==='Controle de qualidade'||o.nome==='Controle de qualidade')) {
     const c=await escolherClasse(o);
@@ -363,13 +364,7 @@ async function tFila(){
   if($('#kentra')) $('#kentra').onclick=()=>{ if(!confirm('Este aparelho vai ficar só no apontamento, com todos os setores e sem menu. Continuar?')) return; ls.set('kiosk','1'); tFila(); };
   if($('#ksair')) $('#ksair').onclick=()=>{ if(!confirm('Sair do modo tablet e voltar ao Cerne completo?')) return; ls.del('kiosk'); document.body.classList.remove('tv','kiosk'); clearInterval(S.kT); tFila(); };
   // 22/12/2026: quem fica no tablet também dá saída nos insumos: busca o insumo (ou lê o QR) e abre o mesmo "Tirei / Chegou" do QR
-  if($('#kins')) $('#kins').onclick=tenta(async()=>{ const L=(await api('/api/insumos')).filter(i=>i.ativo).sort((a,b)=>a.nome.localeCompare(b.nome,'pt',{numeric:true}));
-    modal(`<div class="row" style="justify-content:space-between"><h2 style="margin:0">Saída de insumos</h2><button class="btn sec sm" id="mx" style="min-height:44px">Fechar</button></div>
-      <input id="kib" placeholder="Digite o nome, o código ou a prateleira" style="width:100%;font-size:18px;padding:12px;margin:10px 0"><div id="kil" style="max-height:60vh;overflow:auto"></div>`);
-    const lista=()=>{ const q=$('#kib').value.trim().toLowerCase(), f=L.filter(i=>!q||(i.nome+' '+i.codigo+' '+(i.local||'')).toLowerCase().includes(q)).slice(0,40);
-      $('#kil').innerHTML=f.map(i=>`<div class="card" data-ki="${i.id}" style="padding:12px;margin-bottom:6px;cursor:pointer;min-height:48px"><b style="font-size:17px">${esc(i.nome)}</b><div class="mut">${esc(i.codigo)}${i.local?' · 📍 '+esc(i.local):''} · tem ${fmt(i.saldo,2)} ${esc(i.unidade||'')}</div></div>`).join('')||'<div class="vazio">Nenhum insumo com esse nome.</div>';
-      $('#kil').querySelectorAll('[data-ki]').forEach(c=>c.onclick=()=>rapidoInsumo(+c.dataset.ki)); };
-    $('#kib').oninput=lista; $('#mx').onclick=()=>modal(''); lista(); setTimeout(()=>$('#kib')&&$('#kib').focus(),80); });
+  if($('#kins')) $('#kins').onclick=saidaInsumos;
   if(kio){ const rel=()=>{ if($('#kclk')) $('#kclk').textContent=new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}); }; rel();
     clearInterval(S.kT); S.kT=setInterval(()=>{ if(S.tab!=='fila'||!KIOSK()){ clearInterval(S.kT); return; } rel(); if(!$('#mbg')) tFila(); },30000); }
   // 22/12/2026: o Controle de qualidade fica só na tela Qualidade (igual ao Kanban)
@@ -387,6 +382,112 @@ async function tFila(){
   $('#fila').innerHTML = l.length ? grupos.map(([n,L])=>`<h3 style="margin:14px 0 6px;display:flex;justify-content:space-between"><span>${n}</span><span class="mut" style="font-size:13px;font-weight:400">${L.length}</span></h3>${L.map(([o,i])=>cartao(o,i)).join('')}`).join('') : '<div class="card vazio" style="font-size:17px">Nada na fila desse setor agora.</div>';
   $('#fila').querySelectorAll('[data-i]').forEach(c=>{ const o=l[+c.dataset.i]; c.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>acao(o,b.dataset.a,tFila)); });
   $('#fila').querySelectorAll('[data-op]').forEach(c=>c.onclick=()=>abrirOp(+c.dataset.op));
+}
+
+// 22/12/2026: saída de insumos do tablet virou função (usada no modo tablet e no apontamento novo)
+const saidaInsumos=tenta(async()=>{ const L=(await api('/api/insumos')).filter(i=>i.ativo).sort((a,b)=>a.nome.localeCompare(b.nome,'pt',{numeric:true}));
+    modal(`<div class="row" style="justify-content:space-between"><h2 style="margin:0">Saída de insumos</h2><button class="btn sec sm" id="mx" style="min-height:44px">Fechar</button></div>
+      <input id="kib" placeholder="Digite o nome, o código ou a prateleira" style="width:100%;font-size:18px;padding:12px;margin:10px 0"><div id="kil" style="max-height:60vh;overflow:auto"></div>`);
+    const lista=()=>{ const q=$('#kib').value.trim().toLowerCase(), f=L.filter(i=>!q||(i.nome+' '+i.codigo+' '+(i.local||'')).toLowerCase().includes(q)).slice(0,40);
+      $('#kil').innerHTML=f.map(i=>`<div class="card" data-ki="${i.id}" style="padding:12px;margin-bottom:6px;cursor:pointer;min-height:48px"><b style="font-size:17px">${esc(i.nome)}</b><div class="mut">${esc(i.codigo)}${i.local?' · 📍 '+esc(i.local):''} · tem ${fmt(i.saldo,2)} ${esc(i.unidade||'')}</div></div>`).join('')||'<div class="vazio">Nenhum insumo com esse nome.</div>';
+      $('#kil').querySelectorAll('[data-ki]').forEach(c=>c.onclick=()=>rapidoInsumo(+c.dataset.ki)); };
+    $('#kib').oninput=lista; $('#mx').onclick=()=>modal(''); lista(); setTimeout(()=>$('#kib')&&$('#kib').focus(),80); });
+// ===== Apontamento 2027 (layout novo, aprovado pelo Emanuel em 22/12/2026)
+// Linhas CM (bancos) e BF separadas; vistas "Por pessoa" e "Por etapa" (Kanban); OP em todo cartão; busca por OP, peça ou pessoa.
+// Prévia: abre por #ap27 (não está no menu). Usa as mesmas ações de hoje (acao), com a pausa pelos códigos do SENAI.
+const AP27_COLS={
+  cm:[[[1],'Marcenaria A'],[[2],'Torno fase A'],[[3],'Aguardando estufa'],[[4],'Estufa'],[[5],'Aguardando fase B'],[[6],'Torno fase B'],[[7],'Montagem'],[[11,8],'Acabamento'],[[10],'Retrabalho']],
+  bf:[[[1],'Marcenaria A'],[[2],'Torno fase A'],[[3],'Aguardando estufa'],[[4],'Estufa'],[[5],'Aguardando fase B'],[[6],'Torno fase B'],[[7],'Marcenaria B'],[[11,8],'Acabamento'],[[10],'Retrabalho']]};
+const AP27_FIXAS={cm:7,bf:6}; // colunas que aparecem mesmo vazias (as outras só se tiver peça)
+const ap27Linha=o=>/^Banco /i.test(o.item_nome||'')?'cm':'bf';
+const ap27Cor={produzindo:['#E7F5EC','#1F7A45','● Produzindo'],pausado:['#FBE9E9','#A62626','❚❚ Pausada'],pendente:['#F0EBFB','#4A3F66','Na fila']};
+async function tAp27(){
+  S.a27l=S.a27l||'cm'; S.a27v=S.a27v||'p'; S.a27q=S.a27q||'';
+  document.body.classList.add('tv','kiosk');
+  const setores=B.setores.filter(s=>s.producao!==0).map(s=>s.id);
+  const listas=await Promise.all([...setores,0].map(id=>api('/api/fila?setor_id='+id).catch(()=>[])));
+  const tudo=listas.flat().filter(o=>o.operacao_tipo_id!==9), L=tudo.filter(o=>ap27Linha(o)===S.a27l);
+  const q=S.a27q.trim().toLowerCase(), bate=o=>!q||(nomeOp(o.codigo)+' '+o.codigo+' '+o.item_nome+' '+(o.funcionario||'')+' '+(o.pedido_numero||'')).toLowerCase().includes(q);
+  const seg=(it,k)=>`<nav style="display:flex;background:#F0EBFB;border-radius:12px;padding:4px;gap:4px">${it.map(([v,n])=>`<button data-${k}="${v}" style="min-height:44px;padding:0 16px;border:0;border-radius:9px;font-size:16px;cursor:pointer;${S['a27'+k]===v?'background:#6D3FD9;color:#fff;font-weight:700':'background:transparent;color:#4A3F66;font-weight:600'}">${n}</button>`).join('')}</nav>`;
+  app.innerHTML=`<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:6px 0 12px;border-bottom:1px solid #E4DEF3;margin-bottom:12px">
+    <h2 style="margin:0;font-size:22px">Apontamento</h2>${seg([['cm','CM'],['bf','BF']],'l')}${seg([['p','Por pessoa'],['e','Por etapa']],'v')}<div style="flex:1"></div>
+    <input id="a27q" value="${esc(S.a27q)}" placeholder="🔍 OP, peça ou pessoa" style="min-height:44px;width:230px;font-size:15px;border:1.5px solid #D9D0F2;border-radius:12px;padding:0 12px">
+    <button class="btn sec" id="a27s" style="min-height:48px;font-size:15px">✕ Sair da prévia</button>${pode('ins')?`<button class="btn sec" id="a27i" style="min-height:48px;font-size:15px">📦 Insumos</button>`:''}<span id="kclk" style="font-size:20px;font-weight:700"></span></div><div id="a27"></div>`;
+  app.querySelectorAll('[data-l]').forEach(b=>b.onclick=()=>{S.a27l=b.dataset.l; tAp27();});
+  app.querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>{S.a27v=b.dataset.v; tAp27();});
+  let tq; $('#a27q').oninput=e=>{ clearTimeout(tq); tq=setTimeout(()=>{ S.a27q=e.target.value; desenha(); },250); };
+  if($('#a27i')) $('#a27i').onclick=saidaInsumos;
+  $('#a27s').onclick=()=>{ clearInterval(S.kT); try{ history.replaceState(null,'',location.pathname+location.search); }catch(e){} document.body.classList.remove('tv','kiosk'); S.tab='fila'; menu(); render(); };
+  const depois=()=>tAp27();
+  const tempo=o=>{ const pad=o.tempo_unit_min*o.qtd, g=decorrido(o), pc=pad?Math.min(100,g/pad*100):0, ruim=pad&&g>pad;
+    return `<div><div style="display:flex;justify-content:space-between;font-size:14px"><b style="color:${ruim?'#A62626':'#1F7A45'}" data-tempo='${JSON.stringify({minutos:o.minutos,status:o.status,inicio_atual:o.inicio_atual})}'>${dur(g)}</b><span style="color:#6B6480">padrão ${dur(pad)}</span></div>${pad?`<div style="height:8px;background:#F0EBFB;border-radius:4px;margin-top:5px"><div style="height:8px;width:${pc}%;background:${ruim?'#C62F2F':'#2F9E5B'};border-radius:4px"></div></div>`:''}</div>`; };
+  const B1='flex:1;min-height:52px;border-radius:12px;font-size:17px;border:0;cursor:pointer';
+  function desenha(){
+    const el=$('#a27'); if(!el) return;
+    if(S.a27v==='e'){
+      const cols=AP27_COLS[S.a27l].map(([ids,n],i)=>[n,L.filter(o=>ids.includes(o.operacao_tipo_id)&&bate(o)),i]).filter(([n,l,i])=>i<AP27_FIXAS[S.a27l]||l.length);
+      const kc=o=>{ const [bg,fg,t]=ap27Cor[o.status]||ap27Cor.pendente; return `<button data-o="${o.id}" style="text-align:left;background:#fff;border:0;border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:4px;min-height:44px;cursor:pointer;width:100%"><span style="font-size:12px;font-weight:700;color:${fg}">${t}${o.funcionario?' · '+esc(o.funcionario):''}</span><b style="font-size:14px;line-height:1.25">${esc(o.item_nome)}</b><span style="font-size:13px;color:#4A3F66">${nomeOp(o.codigo)}${o.pedido_numero?' · Ped. '+esc(o.pedido_numero):''}</span></button>`; };
+      el.innerHTML=`<div style="display:grid;grid-template-columns:repeat(${cols.length},minmax(150px,1fr));gap:7px;overflow-x:auto;align-items:start">${cols.map(([n,l])=>{ const np=l.filter(o=>o.status==='produzindo').length, ab=S['a27x'+n];
+        return `<section style="background:#EDE8F8;border-radius:12px;padding:8px;display:flex;flex-direction:column;gap:7px"><div><h3 style="margin:0;font-size:15px;line-height:1.2">${n}</h3><div style="font-size:13px;color:#4A3F66">${l.length} ${l.length===1?'peça':'peças'}${np?' · '+np+' produzindo':''}</div></div>${(ab?l:l.slice(0,6)).map(kc).join('')}${l.length>6&&!ab?`<button data-mais="${esc(n)}" style="min-height:44px;border-radius:10px;font-size:14px;font-weight:700;color:#4A3F66;border:1.5px dashed #CFC4EC;background:transparent;cursor:pointer">+ ${l.length-6} mais</button>`:''}</section>`; }).join('')}</div>`;
+      el.querySelectorAll('[data-mais]').forEach(b=>b.onclick=()=>{ S['a27x'+b.dataset.mais]=1; desenha(); });
+      el.querySelectorAll('[data-o]').forEach(b=>b.onclick=()=>folha(L.find(o=>o.id===+b.dataset.o)));
+      return;
+    }
+    // Por pessoa: quem está produzindo, quem pausou e quem está sem peça (urgente em cima)
+    const set=new Set(AP27_COLS[S.a27l].flatMap(([ids])=>ids).map(id=>((B.tipos||[]).find(t=>t.id===id)||{}).setor_id).filter(Boolean));
+    const gente=(B.funcionarios||[]).filter(f=>f.ativo!==0&&set.has(f.setor_id)&&f.nome!=='Jamillys');
+    const cards=gente.map(f=>{ const meu=tudo.filter(o=>o.funcionario_id===f.id&&o.status!=='pendente'), aqui=meu.filter(o=>ap27Linha(o)===S.a27l);
+      const run=aqui.find(o=>o.status==='produzindo'), stop=aqui.find(o=>o.status==='pausado'), outra=!aqui.length&&meu.some(o=>o.status==='produzindo');
+      return {f,run,stop,outra,ord:run?(decorrido(run)>run.tempo_unit_min*run.qtd&&run.tempo_unit_min?1:3):stop?0:outra?5:2}; })
+      .filter(c=>!c.outra).filter(c=>!q||bate(c.run||c.stop||{codigo:'',item_nome:'',funcionario:c.f.nome})||c.f.nome.toLowerCase().includes(q)).sort((a,b)=>a.ord-b.ord||a.f.nome.localeCompare(b.f.nome));
+    const setorN=id=>(B.setores.find(s=>s.id===id)||{}).nome||'';
+    const card=c=>{ const o=c.run||c.stop, cor=c.stop&&!c.run?'#E8C9C9':!o?'#F1D9B8':'#E4DEF3';
+      const tagp=c.stop&&!c.run?`<div style="align-self:flex-start;background:#FBE9E9;color:#A62626;border-radius:8px;padding:4px 10px;font-size:14px;font-weight:700">❚❚ ${esc(c.stop.pausa_motivo||'Pausada')}</div>`:!o?`<div style="align-self:flex-start;background:#FDF1E1;color:#8A5A12;border-radius:8px;padding:4px 10px;font-size:14px;font-weight:700">Sem peça agora</div>`:'';
+      const corpo=o?`<div style="font-size:16px;line-height:1.3"><b>${esc(o.operacao)}</b> · ${esc(o.item_nome)}<br><span style="color:#4A3F66">${nomeOp(o.codigo)}${o.pedido_numero?' · Pedido '+esc(o.pedido_numero):' · Estoque'}</span></div>${tempo(o)}`:'';
+      const bt=c.run?`<div style="display:flex;gap:8px;margin-top:auto"><button data-a="pausar" data-oo="${c.run.id}" style="${B1};background:#F0EBFB;color:#4A3F66;font-weight:700">Pausar</button><button data-a="finalizar" data-oo="${c.run.id}" style="${B1};background:#1F8A4C;color:#fff;font-weight:800">Finalizar</button></div>`
+        :c.stop?`<div style="display:flex;gap:8px;margin-top:auto"><button data-a="iniciar" data-oo="${c.stop.id}" style="${B1};background:#6D3FD9;color:#fff;font-weight:800">Retomar</button><button data-a="finalizar" data-oo="${c.stop.id}" style="${B1};background:#F0EBFB;color:#4A3F66;font-weight:700">Finalizar</button></div>`
+        :`<button data-ini="${c.f.id}" style="margin-top:auto;${B1};background:#6D3FD9;color:#fff;font-weight:800">Iniciar</button>`;
+      return `<article style="background:#fff;border:1.5px solid ${cor};border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:10px;min-height:190px"><div style="display:flex;justify-content:space-between;align-items:baseline"><b style="font-size:20px">${esc(c.f.nome)}</b><span style="font-size:14px;color:#6B6480">${esc(setorN(c.f.setor_id))}</span></div>${tagp}${corpo}${bt}</article>`; };
+    const mx=S.a27pAll?cards.length:9;
+    el.innerHTML=(cards.length?`<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:14px">${cards.slice(0,mx).map(card).join('')}</div>`:`<div class="card vazio" style="font-size:17px">Ninguém com esse nome ou OP.</div>`)
+      +(cards.length>mx?`<div style="text-align:center;margin-top:14px"><button id="a27m" class="btn sec" style="min-height:48px;font-size:16px">+ ${cards.length-mx} mais</button></div>`:'');
+    if($('#a27m')) $('#a27m').onclick=()=>{ S.a27pAll=1; desenha(); };
+    el.querySelectorAll('[data-oo]').forEach(b=>b.onclick=()=>acao(tudo.find(o=>o.id===+b.dataset.oo),b.dataset.a,depois));
+    el.querySelectorAll('[data-ini]').forEach(b=>b.onclick=()=>escolherPeca(gente.find(f=>f.id===+b.dataset.ini)));
+  }
+  // Iniciar pela pessoa: mostra só as peças da linha que estão liberadas no setor dela (a ordem das etapas já vem travada da fila)
+  function escolherPeca(f){
+    const l=L.filter(o=>o.status==='pendente'&&o.setor_id===f.setor_id);
+    modal(`<div class="row" style="justify-content:space-between"><h2 style="margin:0">${esc(f.nome)} vai fazer qual peça?</h2><button class="btn sec" id="mx" style="min-height:44px">Voltar</button></div>
+      <div style="max-height:65vh;overflow:auto;margin-top:10px">${l.map(o=>`<button data-p="${o.id}" style="display:block;width:100%;text-align:left;background:#fff;border:1.5px solid #E4DEF3;border-radius:12px;padding:12px 14px;margin-bottom:8px;min-height:56px;cursor:pointer"><b style="font-size:17px">${esc(o.operacao)} · ${esc(o.item_nome)}</b><div style="color:#4A3F66">${nomeOp(o.codigo)}${o.pedido_numero?' · Pedido '+esc(o.pedido_numero):' · Estoque'} · padrão ${dur(o.tempo_unit_min*o.qtd)}</div></button>`).join('')||'<div class="vazio">Nenhuma peça liberada pro setor dele nessa linha.</div>'}</div>`);
+    $('#mx').onclick=()=>modal('');
+    document.querySelectorAll('#modal [data-p]').forEach(b=>b.onclick=()=>{ modal(''); acao({...L.find(o=>o.id===+b.dataset.p),_func:f.id},'iniciar',depois); });
+  }
+  // Toque no cartão do Kanban: mostra a peça e os botões
+  function folha(o){ if(!o) return;
+    modal(`<div class="row" style="justify-content:space-between"><h2 style="margin:0">${esc(o.item_nome)}</h2><button class="btn sec" id="mx" style="min-height:44px">Voltar</button></div>
+      <div style="font-size:16px;margin:8px 0"><b>${esc(o.operacao)}</b> · ${nomeOp(o.codigo)}${o.pedido_numero?' · Pedido '+esc(o.pedido_numero):' · Estoque'}${o.funcionario?' · 👤 '+esc(o.funcionario):''}</div>
+      ${o.status!=='pendente'?tempo(o):''}<div class="row" style="gap:8px;margin-top:14px">${botoes(o).replace(/ sm"/g,'" style="min-height:52px;padding:0 22px;font-size:17px"')}</div>`);
+    $('#mx').onclick=()=>modal('');
+    document.querySelectorAll('#modal [data-a]').forEach(b=>b.onclick=()=>{ modal(''); acao(o,b.dataset.a,depois); });
+  }
+  desenha();
+  const rel=()=>{ if($('#kclk')) $('#kclk').textContent=new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}); }; rel();
+  clearInterval(S.kT); S.kT=setInterval(()=>{ if(S.tab!=='ap27'){ clearInterval(S.kT); return; } rel(); if(!$('#mbg')&&document.activeElement!==$('#a27q')) tAp27(); },30000);
+}
+// Pausa pelos códigos de parada do SENAI (P01–P20). Almoço e fim do expediente não são parada.
+const PARADAS27=[['','Almoço / intervalo'],['','Fim do expediente'],['P06','Falta de material'],['P10','Falta de operador'],['P11','Manutenção corretiva'],['P01','Setup/troca de produção'],['P02','Ajuste de ferramenta'],['P04','Quebra de ferramenta'],['P08','Afiar ferramental'],['P15','Aguardando orientação técnica'],['P19','Retrabalho'],['P16','Falta de energia'],['P09','Falha na estufa'],['P13','Limpeza de máquina'],['P14','Inspeção de qualidade'],['P03','Troca de inserto'],['P05','Ajuste dimensional'],['P07','Falta de ferramenta'],['P12','Manutenção preventiva'],['P17','Falha pneumática'],['P18','Troca de dispositivo'],['P20','Outros']];
+function motivoPausa27(o){
+  return new Promise(res=>{
+    modal(`<div class="row" style="justify-content:space-between"><h2 style="margin:0">Por que parou?</h2><button class="btn sec" id="mx" style="min-height:44px">Voltar</button></div>
+      <div class="mut" style="margin:6px 0 10px">${esc(o.operacao||'')} · ${nomeOp(o.codigo)}${o.funcionario?' · '+esc(o.funcionario):''}</div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px;max-height:52vh;overflow:auto">${PARADAS27.map(([c,n],i)=>`<button data-m="${i}" style="min-height:52px;text-align:left;border:1.5px solid #E4DEF3;border-radius:12px;background:#fff;padding:8px 12px;font-size:15px;cursor:pointer">${c?`<b>${c}</b> `:''}${esc(n)}</button>`).join('')}</div>
+      <input id="pobs" style="width:100%;margin-top:10px;min-height:44px" placeholder="O que aconteceu? (obrigatório em P20 Outros)"><div class="row" style="margin-top:10px"><button class="btn mid" id="pok" disabled style="min-height:52px;font-size:17px">Pausar</button></div>`);
+    let sel=null;
+    document.querySelectorAll('#modal [data-m]').forEach(b=>b.onclick=()=>{ sel=PARADAS27[+b.dataset.m]; document.querySelectorAll('#modal [data-m]').forEach(x=>{ x.style.background=x===b?'#6D3FD9':'#fff'; x.style.color=x===b?'#fff':''; }); $('#pok').disabled=false; });
+    $('#mx').onclick=()=>{ modal(''); res(null); };
+    $('#pok').onclick=()=>{ const obs=$('#pobs').value.trim(); if(sel[0]==='P20'&&!obs) return toast('Escreva o que aconteceu',1); modal(''); res({motivo:sel[0]?sel[0]+' · '+sel[1]:sel[1],obs:obs||null}); };
+  });
 }
 
 // ===== Custo e output da produção (alinhado às planilhas CAPACIDADE e CUSTOS DE PRODUÇÃO 2026-11)
