@@ -210,7 +210,9 @@ const PONTO_DDL = ["create table if not exists ponto (id integer primary key, fu
   "alter table ponto add column tipo_manual text",
   "delete from presenca where auto=1 and funcionario_id in (select id from funcionario where banco_horas=1)",
   // 11/12 (Emanuel): hora extra da produção só conta com código de autorização (igual à saída antecipada). ADM fica fora; sábado/domingo continuam contando
-  "alter table ponto_codigo add column tipo text", "alter table ponto add column extra_ok int"];
+  "alter table ponto_codigo add column tipo text", "alter table ponto add column extra_ok int",
+  // 22/12: nome completo, matrícula e cargo do holerite (aparecem na folha de ponto; o tablet continua com o primeiro nome)
+  "alter table funcionario add column nome_completo text", "alter table funcionario add column matricula text", "alter table funcionario add column cargo text"];
 // reconhecimento facial: descritor de 128 números (face-api no tablet); o servidor confere a distância com os rostos cadastrados
 const USA_PONTO = "(f.pin_hash is not null or exists (select 1 from ponto_rosto r where r.funcionario_id=f.id))";
 const LIMIAR_ROSTO = 0.5;
@@ -1349,6 +1351,13 @@ const app = {
         await DB.prepare('insert into funcionario(nome, setor_id) values(?,?)').bind(body.nome.trim(), body.setor_id || null).run();
         return json(req, { ok: true });
       }
+      if ((m = p.match(/^\/api\/funcionarios\/(\d+)\/dados$/)) && req.method === 'POST') { // 22/12: nome completo / matrícula / cargo (do holerite)
+        const t = v => (v === undefined ? undefined : String(v || '').trim() || null), up = [], vs = [];
+        for (const k of ['nome_completo', 'matricula', 'cargo']) { const v = t(body[k]); if (v !== undefined) { up.push(k + '=?'); vs.push(v); } }
+        if (!up.length) return json(req, { erro: 'Nada pra salvar' }, 400);
+        await DB.prepare(`update funcionario set ${up.join(', ')} where id=?`).bind(...vs, Number(m[1])).run();
+        return json(req, { ok: true });
+      }
       if ((m = p.match(/^\/api\/funcionarios\/(\d+)$/)) && req.method === 'POST') {
         if (!body.nome) return json(req, { erro: 'Nome obrigatório' }, 400);
         await DB.prepare('update funcionario set nome=?, setor_id=?, ativo=?, ponto_livre=? where id=?').bind(body.nome.trim(), body.setor_id || null, body.ativo ? 1 : 0, body.ponto_livre ? 1 : 0, Number(m[1])).run();
@@ -1523,7 +1532,7 @@ const app = {
         const de = fd ? dIso(new Date(Date.UTC(+mes.slice(0, 4), +mes.slice(5, 7) - 2, fd + 1))) : mes + '-01';
         const fim = fd ? mes + '-' + String(fd).padStart(2, '0') : dIso(new Date(Date.UTC(+mes.slice(0, 4), +mes.slice(5, 7), 0)));
         const fid = Number(q('funcionario_id')) || null;
-        const fs = await all(DB, `select f.id, f.nome, s.nome setor from funcionario f left join setor s on s.id=f.setor_id where ${fid ? 'f.id=' + fid : 'f.ativo=1 and ' + USA_PONTO} order by s.id, f.nome`);
+        const fs = await all(DB, `select f.id, f.nome, f.nome_completo, f.matricula, f.cargo, s.nome setor from funcionario f left join setor s on s.id=f.setor_id where ${fid ? 'f.id=' + fid : 'f.ativo=1 and ' + USA_PONTO} order by s.id, f.nome`);
         if (!fs.length) return json(req, { mes, pessoas: [] });
         const ini = b0.inicio < de ? b0.inicio : de;
         const P = await pontoDias(DB, ini, fim, fs.map(f => f.id));
