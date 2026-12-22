@@ -1532,7 +1532,7 @@ const app = {
         const de = fd ? dIso(new Date(Date.UTC(+mes.slice(0, 4), +mes.slice(5, 7) - 2, fd + 1))) : mes + '-01';
         const fim = fd ? mes + '-' + String(fd).padStart(2, '0') : dIso(new Date(Date.UTC(+mes.slice(0, 4), +mes.slice(5, 7), 0)));
         const fid = Number(q('funcionario_id')) || null;
-        const fs = await all(DB, `select f.id, f.nome, f.nome_completo, f.matricula, f.cargo, s.nome setor from funcionario f left join setor s on s.id=f.setor_id where ${fid ? 'f.id=' + fid : 'f.ativo=1 and ' + USA_PONTO} order by s.id, f.nome`);
+        const fs = await all(DB, `select f.id, f.nome, f.nome_completo, f.matricula, f.cargo, s.nome setor from funcionario f left join setor s on s.id=f.setor_id where ${fid ? 'f.id=' + fid : `f.ativo=1 and (${USA_PONTO} or exists (select 1 from ponto pp where pp.funcionario_id=f.id and pp.anulado=0 and pp.data between '${de}' and '${fim}'))`} order by s.id, f.nome`); // 22/12: quem ainda não bate (horário fixo lançado à mão) também sai na folha
         if (!fs.length) return json(req, { mes, pessoas: [] });
         const ini = b0.inicio < de ? b0.inicio : de;
         const P = await pontoDias(DB, ini, fim, fs.map(f => f.id));
