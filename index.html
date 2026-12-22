@@ -1799,7 +1799,7 @@ async function tHoje(){
   const hj=p?p.hojeProd.pecas:d.finalizadas.q;
   $('#hj').className='';
   $('#hj').innerHTML=`<div style="max-width:780px">
-    <div class="mut" style="font-size:15px;margin:2px 0 14px">${new Date().toLocaleDateString('pt-BR',{weekday:'long',day:'2-digit',month:'2-digit'})} · ${fmt(hj)} peça${hj==1?'':'s'} pronta${hj==1?'':'s'} hoje · ${prod.length} produzindo agora · ${d.abertas} OPs abertas</div>
+    <div class="mut" style="font-size:15px;margin:2px 0 14px">${new Date().toLocaleDateString('pt-BR',{weekday:'long',day:'2-digit',month:'2-digit'})} · ${fmt(hj)} peça${hj==1?'':'s'} pronta${hj==1?'':'s'} hoje · ${prod.length} produzindo agora · ${d.abertas} OPs abertas${medTxt(d.apont)}</div>
     <div class="card" style="padding:14px 18px;margin:0 0 14px"><b style="font-size:18px">Resolver hoje</b>${L.join('')||'<div class="mut" style="padding:10px 0">Nada pendente. Tudo em dia.</div>'}</div>
     <div class="card" style="padding:14px 18px;margin:0 0 14px"><b style="font-size:18px">Fábrica agora</b>
       <div class="mut" style="font-size:13px;margin:8px 0 2px;font-weight:600">PRODUZINDO · ${prod.length}</div>${prod.map(pess).join('')||'<div class="mut" style="padding:8px 0">Ninguém produzindo agora.</div>'}
@@ -1897,13 +1897,16 @@ function graficoEvol(sem,h){ if(!sem||!sem.length) return '<div class="mut">Sem 
 function graficoDias(d,h){ const dias=[]; for(let k=13;k>=0;k--){ const x=new Date(hojeISO()+'T12:00'); x.setDate(x.getDate()-k); if(x.getDay()!==0) dias.push(x.toISOString().slice(0,10)); }
   const set=B.setores.filter(s=>s.producao!==0); return barrasSVG(dias.map(x=>brData(x).slice(0,5)),set.map(st=>({nome:st.nome,cor:COR_SETOR[st.id]||'#999',vals:dias.map(di=>(d.dias.find(r=>r.dia===di&&r.setor_id===st.id)||{}).etapas||0)})),h,{destaque:dias.length-1}); }
 // Modo TV: apresentação que passa sozinha (troca a cada 15 s, dados a cada 60 s)
+// 19/12/2026: % das etapas com tempo medido de verdade (início e fim) na semana — o número que o Mark pediu
+const medInfo=a=>{ const s=(a||[]).slice(-1)[0], p=(a||[]).length>1?a[a.length-2]:null; return s&&s.etapas?{pct:s.pct_medido,ant:p&&p.etapas?p.pct_medido:null}:null; };
+const medTxt=a=>{ const m=medInfo(a); return m?` · <b style="color:${m.pct>=80?'var(--ok)':m.pct>=50?'var(--mid)':'var(--bad)'}">${m.pct}% das etapas medidas na semana</b>${m.ant!==null?` (passada ${m.ant}%)`:''}`:''; };
 function tTV(d,ef,mp){
   clearInterval(tvRot);
   const bg=p=>p===null?'var(--line)':p>=100?'#2e9e5b':p>=80?'#d89a1c':'#d14343';
   const prod=d.agoraProd||[], efl=ef?ef.lista.filter(f=>f.dias):[], mx=Math.max(130,...efl.map(f=>f.eficiencia||0));
   const big=(n,t,c)=>`<div class="card" style="text-align:center;padding:18px"><div style="font-size:54px;font-weight:800;line-height:1;color:${c||'var(--amb)'}">${n}</div><div class="mut" style="font-size:16px;margin-top:6px">${t}</div></div>`;
   const slides=[
-    ['Agora na fábrica',`<div class="grid" style="grid-template-columns:repeat(5,1fr)">${big(d.ops.n,'OPs abertas')}${big(fmt(d.ops.pecas),'peças em produção')}${big(d.hojeProd.ops,'etapas finalizadas hoje','var(--ok)')}${big(fmt(d.semanaProd.pecas),'peças finalizadas na semana','var(--ok)')}${big(d.pedAtras||0,'pedidos atrasados',d.pedAtras?'var(--bad)':'var(--ok)')}</div>
+    ['Agora na fábrica',`<div class="grid" style="grid-template-columns:repeat(${medInfo(d.apont)?6:5},1fr)">${(m=>m?big(m.pct+'%','etapas com tempo medido na semana'+(m.ant!==null?' · passada '+m.ant+'%':''),m.pct>=80?'var(--ok)':m.pct>=50?'var(--mid)':'var(--bad)'):'')(medInfo(d.apont))}${big(d.ops.n,'OPs abertas')}${big(fmt(d.ops.pecas),'peças em produção')}${big(d.hojeProd.ops,'etapas finalizadas hoje','var(--ok)')}${big(fmt(d.semanaProd.pecas),'peças finalizadas na semana','var(--ok)')}${big(d.pedAtras||0,'pedidos atrasados',d.pedAtras?'var(--bad)':'var(--ok)')}</div>
       <h2 style="margin-top:22px">Produzindo agora (${prod.filter(x=>x.status==='produzindo').length})</h2><div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(280px,1fr))">${prod.map(x=>{ const t=x.status==='produzindo'?decorrido(x):(x.minutos||0), pct=x.padrao>0?t/x.padrao*100:null;
         return `<div class="card" style="padding:14px;border-left:8px solid ${x.status==='pausado'?'var(--mid)':pct!==null&&pct>100?'var(--bad)':'var(--ok)'}"><div style="font-size:26px;font-weight:800">${esc(x.funcionario||'—')}</div><div style="font-size:18px">${esc(x.operacao)}</div><div class="mut">${nomeOp(x.codigo)} · ${esc(x.item)}</div>
           ${x.status==='pausado'?`<div class="${/^(Acidente|Saúde)/.test(x.pausa_motivo||'')?'bad':'midc'}" style="font-weight:800;font-size:18px">PAUSADO · ${esc(x.pausa_motivo||'')}</div>`:''}<div style="font-size:30px;font-weight:800;margin-top:4px" data-tempo='${JSON.stringify({minutos:x.minutos,status:x.status,inicio_atual:x.inicio_atual})}'>${dur(t)}</div><div class="mut">padrão ${x.padrao?dur(x.padrao):'—'}</div></div>`; }).join('')||'<div class="card vazio" style="font-size:20px">Ninguém com etapa iniciada agora.</div>'}</div>`],
@@ -1927,7 +1930,7 @@ function tTV(d,ef,mp){
 async function tPainel(tv){
   clearInterval(tvTimer); clearInterval(tvRot);
   const hj=hojeISO(), [d,ef,mp,hd]=await Promise.all([api('/api/painel'),api(`/api/relatorio?de=${hj}&ate=${hj}`).then(r=>({lista:(r.porPessoa||[]).filter(p=>p.funcionario).map(p=>({nome:p.funcionario,dias:p.operacoes,eficiencia:p.minutos_medidos>0?Math.round(p.padrao_medido/p.minutos_medidos*100):null}))})).catch(()=>null),api('/api/mapa').catch(()=>null),api('/api/hoje').catch(()=>null)]);
-  d.pedAtras=hd?hd.atrasados.length:0; d.pedVenc=hd?hd.vencendo.length:0;
+  d.pedAtras=hd?hd.atrasados.length:0; d.pedVenc=hd?hd.vencendo.length:0; d.apont=hd?hd.apont:null;
   const bgE=p=>p===null?'var(--line)':p>=100?'#2e9e5b':p>=80?'#d89a1c':'#d14343';
   const prod=d.agoraProd||[], efl=ef?ef.lista.filter(f=>f.dias):[], maxEf=Math.max(130,...efl.map(f=>f.eficiencia||0));
   if(tv){ document.body.classList.add('tv'); return tTV(d,ef,mp); } // 18/12/2026: Painel = só a TV da fábrica; a gestão fica na Hoje
