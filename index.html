@@ -3314,13 +3314,13 @@ function ptFolha(p, d, cfg){
   return `<div class="fp">
     <div class="fphead"><div>${(document.querySelector('header .omama-r')||{outerHTML:'<b>OMAMA</b>'}).outerHTML.replace('class="omama-r"','class="fplogo"')}<div class="fpemp"><b>${EMPRESA.nome}</b><br>CNPJ: ${EMPRESA.cnpj}<br>${EMPRESA.end}</div></div>
       <div style="text-align:right"><div class="fptit">FOLHA DE PONTO</div><div class="fpemp" style="margin-top:34px">Período: ${br(d.de)} a ${br(d.ate)}</div></div></div>
-    <table class="fpinfo"><tr><td><b>Colaborador(a):</b> ${esc(p.nome.toUpperCase())}</td><td><b>Matrícula:</b> ${p.id}</td><td><b>Departamento:</b> ${esc((p.setor||'ADM').toUpperCase())}</td></tr>
+    <table class="fpinfo"><tr><td><b>Colaborador(a):</b> ${esc((p.nome_completo||p.nome).toUpperCase())}</td><td><b>Matrícula:</b> ${esc(p.matricula||String(p.id))}</td><td><b>Departamento:</b> ${esc((p.setor||'ADM').toUpperCase())}</td></tr>
       <tr><td colspan="3"><b>Horário de trabalho</b> &nbsp; ${esc(p.escala||fpHorario(jor))}${bh?' — <i>banco de horas</i>':''}</td></tr></table>
     <table class="fptab"><thead><tr><th rowspan="2">Dia</th><th colspan="2">Manhã</th><th colspan="2">Tarde</th><th colspan="2">Extras</th><th>Horas</th><th>${bh?'Banco':'Extra /'}</th></tr>
       <tr><th>Entrada</th><th>Saída</th><th>Entrada</th><th>Saída</th><th>Entrada</th><th>Saída</th><th>normais</th><th>${bh?'(saldo)':'falta'}</th></tr></thead>
       <tbody>${linhas}${rodape}</tbody></table>
     <p class="fpdecl">Declaro que os horários acima registrados correspondem fielmente à minha jornada de trabalho no período indicado, incluindo afastamentos, feriados e compensações.</p>
-    <div class="fpass"><div><b>${esc(p.nome.toUpperCase())}</b><br>Colaborador(a)</div><div><b>${EMPRESA.nome}</b><br>Responsável pela empresa</div></div>
+    <div class="fpass"><div><b>${esc((p.nome_completo||p.nome).toUpperCase())}</b><br>Colaborador(a)${p.cargo?' · '+esc(p.cargo):''}</div><div><b>${EMPRESA.nome}</b><br>Responsável pela empresa</div></div>
     <p class="fpdata">Manaus/AM, ______ de ____________________ de ${d.ate.slice(0,4)}.</p>
   </div>`;
 }
