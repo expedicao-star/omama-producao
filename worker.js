@@ -2480,7 +2480,8 @@ const app = {
         if (!pi) return json(req, { erro: 'Peça não encontrada' }, 404);
         const c = { m: 1 }; for (const [e, n] of Object.entries(body.etapas || {})) { const k = etapaV8(e); if (k && Number(n) > 0) c[k] = (c[k] || 0) + Math.round(Number(n)); }
         let antes = {}; try { antes = JSON.parse(pi.etapa_v8 || '{}') || {}; } catch (e) {}
-        const novasEnv = (c['Enviada'] || 0) - (antes['Enviada'] || 0); // marcou peça como enviada aqui: conta no "enviadas na semana"
+        // marcou peça como enviada aqui: conta no "enviadas na semana" (23/12/2026: correção de admin com sem_contar não conta)
+        const novasEnv = body.sem_contar && usuario && usuario.admin ? 0 : (c['Enviada'] || 0) - (antes['Enviada'] || 0);
         const txE = Object.entries(c).filter(([k]) => k !== 'm').map(([k, v]) => v + ' ' + k).join(', ');
         await DB.batch([DB.prepare('update pedido_item set etapa_v8=? where id=?').bind(JSON.stringify(c), pi.id), pedEv(DB, pi.pedido_id, `${pi.descricao}: etapa → ${txE || '—'}`),
           ...(novasEnv ? [DB.prepare('insert into envio_manual(pedido_item_id, qtd) values(?,?)').bind(pi.id, novasEnv)] : [])]);
