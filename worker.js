@@ -1253,6 +1253,20 @@ const app = {
         const r = await DB.prepare("update estufa_peca set umidade_sai=?, peso_sai=?, saida_em=datetime('now'), usuario_nome=coalesce(?, usuario_nome) where op_id=? and saida_em is null").bind(n(body.umidade), n(body.peso), (usuario && usuario.nome) || null, +body.op_id).run();
         return json(req, { ok: true, achou: r.meta.changes });
       }
+      // 23/12/2026 prévia da Nova OP de banco (processo 2027): blocos do pátio, blocos da mesma madeira pra troca, etapas e tempos do SENAI
+      if (p === '/api/banco27/previa') {
+        const it = await one(DB, 'select * from item where id=?', Number(q('item_id')));
+        if (!it) return json(req, { erro: 'Item não encontrado' }, 404);
+        const sal = id => `coalesce((select sum(qtd) from estoque_mov where item_id=${id} and deposito_id=${DEP_PATIO}),0)`;
+        const [comps, alt, t, rot, pa, letras] = await Promise.all([
+          all(DB, `select c.insumo_id, c.qtd, i.nome, ${sal('c.insumo_id')} saldo from composicao c join item i on i.id=c.insumo_id where c.item_id=?`, it.id),
+          it.madeira ? all(DB, `select i.id, i.nome, ${sal('i.id')} saldo from item i where i.tipo='Matéria-prima' and i.nome like 'Bloco %' and i.madeira=? and coalesce(i.ativo,1)=1 order by i.nome`, it.madeira) : [],
+          all(DB, 'select letra, etapa, minutos from senai_tempo where modelo=? and madeira=?', it.familia || '', it.madeira || ''),
+          all(DB, 'select r.operacao_tipo_id, r.tempo_min from roteiro r where r.item_id=?', it.id),
+          one(DB, 'select coalesce(sum(qtd),0) s from estoque_mov where item_id=? and deposito_id=?', it.id, DEP_PA),
+          all(DB, "select letra from banco_componente where modelo=? order by instr('AEPB', letra)", it.familia || '')]);
+        return json(req, { item: { id: it.id, nome: it.nome, familia: it.familia, madeira: it.madeira }, comps, alternativas: alt.filter(a => a.saldo > 0.0001), tempos: t, roteiro: rot, pa: pa ? pa.s : 0, letras: letras.map(r => r.letra), processo27: t.length > 0 && letras.length > 0 });
+      }
       if (p === '/api/processo2027') {
       // passo 1 do processo 2027 (22/12): só leitura, pra conferir o que foi criado no banco
         const [cods, comps, bc, bt, lotes] = await Promise.all(['select tipo, count(*) n from codigo_senai group by tipo', 'select * from componente', 'select * from banco_componente order by modelo, letra', 'select * from banco_tempo order by modelo, letra, etapa', 'select count(*) n from estufa_lote'].map(s => DB.prepare(s).all().then(r => r.results)));
@@ -1807,6 +1821,16 @@ const app = {
           const rotV = await all(DB, 'select * from roteiro where item_id=? order by ordem', item.id), tV = id => ((rotV.find(r => r.operacao_tipo_id === id) || {}).tempo_min) || 0;
           const comps = body.teste ? [] : await all(DB, `select c.insumo_id, c.qtd, i.nome, coalesce((select sum(qtd) from estoque_mov where item_id=c.insumo_id and deposito_id=?),0) saldo
             from composicao c join item i on i.id=c.insumo_id where c.item_id=?`, DEP_PATIO, item.id);
+          // troca de bloco (faltou um bloco: usa outro da mesma madeira; fica gravado na OP com o motivo)
+          let trocaTx = '';
+          if (body.troca && body.troca.de && body.troca.para) {
+            const i0 = comps.findIndex(c => c.insumo_id === Number(body.troca.de)), novo = await one(DB, `select i.id, i.nome, i.madeira, coalesce((select sum(qtd) from estoque_mov where item_id=i.id and deposito_id=?),0) saldo from item i where i.id=?`, DEP_PATIO, Number(body.troca.para));
+            if (!novo || novo.madeira !== item.madeira) return json(req, { erro: 'A troca tem que ser por bloco da mesma madeira' }, 400);
+            const qn = Number(body.troca.qtd) > 0 ? Number(body.troca.qtd) : (i0 >= 0 ? comps[i0].qtd : 1);
+            const velho = i0 >= 0 ? comps[i0].nome : (await one(DB, 'select nome from item where id=?', Number(body.troca.de)) || {}).nome;
+            trocaTx = `Troca de bloco: ${velho} por ${+qn.toFixed(3)} × ${novo.nome} (faltou ${velho})`;
+            if (i0 >= 0) comps.splice(i0, 1, { insumo_id: novo.id, qtd: qn, nome: novo.nome, saldo: novo.saldo });
+          }
           const falta = comps.filter(c => c.saldo + 1e-9 < c.qtd);
           if (falta.length) return json(req, { erro: 'Sem bloco no Pátio: ' + falta.map(c => `${c.nome} (precisa ${+(+c.qtd).toFixed(3)}, tem ${+(+c.saldo).toFixed(3)})`).join('; ') }, 400);
           let pi = null;
@@ -1828,6 +1852,7 @@ const app = {
             st.push(oper(s.id, 1, 2, T(l, 'Torno fase A')), oper(s.id, 2, 3, tV(3)), oper(s.id, 3, 4, tV(4)), oper(s.id, 4, 5, tV(5)), oper(s.id, 5, 6, T(l, 'Torno fase B')),
               evento(DB, s.id, `Componente ${NOME[l]} da OP ${body.teste ? 'TESTE ' + (codigo - 9000000) : codigo} (processo 2027)`));
           }
+          if (trocaTx) st.push(evento(DB, mae.id, trocaTx));
           if (comps.length) st.push(evento(DB, mae.id, 'Blocos baixados do Pátio: ' + comps.map(c => `${+(+c.qtd).toFixed(3)} × ${c.nome}`).join(', ')));
           st.push(evento(DB, mae.id, `OP criada no processo 2027: ${item.nome}, componentes ${p27fam.join(', ')}` + (pi ? ` para o pedido ${pi.numero} (${pi.cliente})` : ' (estoque)') + (body.teste ? ' · TESTE: não baixa bloco nem entra no P.A.' : '')));
           await DB.batch(st);
