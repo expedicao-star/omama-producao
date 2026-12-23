@@ -2809,7 +2809,8 @@ function unidadesEt(it){
     const opU=[...Array(it.op_fin||0).fill('Controle de qualidade'),...Array(it.op_acab||0).fill('Acabamento'),...Array(it.op_prod||0).fill('Produção')];
     L=[...opU.slice(env+emb),...L.slice(Math.min(env+emb+opU.length,L.length))]; }
   while(L.length<livre) L.push('Aguardando madeira'); L=L.slice(0,livre);
-  const sel=e=>`<select data-et="${it.id}" style="padding:4px 6px">${opcoesEt(e)}</select>`;
+  // 23/12/2026: peça que já saiu (Enviada/Entregue vindas da v.8) fica fixa, sem caixa de etapa, pra não voltar pra produção sem querer
+  const sel=e=>RANK[e]>=6?`<span class="mut">${e==='Entregue'?'entregue':'enviada'}</span>`:`<select data-et="${it.id}" style="padding:4px 6px">${opcoesEt(e)}</select>`;
   return [...Array(env).fill('<span class="mut">enviada</span>'),...Array(emb).fill(`<span class="mut">embalada</span> <button class="btn ok sm" data-envia="${it.id}" title="Registra o envio desta peça (sai do P.A. Manaus hoje)">✓ Enviada</button>`),...L.map(sel)];
 }
 // linhas da tabela: item com 1 peça = 1 linha; com várias = linha do item + uma linha por peça
