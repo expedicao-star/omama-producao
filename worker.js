@@ -2180,15 +2180,17 @@ const app = {
         for (const x of itens) {
           const ex = x.id ? atuais.find(a => a.id === Number(x.id)) : null, q = n(x.qtd);
           if (ex) {
-            if (q < Math.max(ex.com_op, ex.conferida, ex.enviada)) { avisos.push(`${ex.descricao}: não dá pra ficar com menos de ${Math.max(ex.com_op, ex.conferida, ex.enviada)} (já tem OP/expedição)`); continue; }
-            st.push(DB.prepare('update pedido_item set qtd=?, preco=?, desconto=? where id=?').bind(q, n(x.preco), n(x.desconto), ex.id));
+            // 23/12/2026: peça só conferida (não embalada nem enviada) pode diminuir ou sair do pedido; a conferência acompanha a quantidade
+            const trava = Math.max(ex.com_op, ex.enviada, ex.embalada || 0);
+            if (q < trava) { avisos.push(`${ex.descricao}: não dá pra ficar com menos de ${trava} (já tem OP/expedição)`); continue; }
+            st.push(DB.prepare('update pedido_item set qtd=?, preco=?, desconto=?, conferida=min(coalesce(conferida,0), ?) where id=?').bind(q, n(x.preco), n(x.desconto), q, ex.id));
             if (q !== ex.qtd) st.push(pedEv(DB, pd.id, `${ex.descricao}: quantidade ${ex.qtd} → ${q}`));
           } else { st.push(DB.prepare('insert into pedido_item(pedido_id, item_id, descricao, qtd, preco, desconto) values(?,?,?,?,?,?)').bind(pd.id, Number(x.item_id), nomes.get(Number(x.item_id)) || '', q, n(x.preco), n(x.desconto)));
             if (num0) st.push(pedEv(DB, pd.id, `Adicionou ${q} × ${nomes.get(Number(x.item_id)) || 'peça'}`)); }
         }
         if (num0) for (const a of atuais) if (!itens.some(x => Number(x.id) === a.id)) {
-          if (a.com_op > 0 || a.conferida > 0 || a.enviada > 0) avisos.push(`${a.descricao}: não foi tirada (já tem OP/expedição)`);
-          else st.push(DB.prepare('delete from pedido_item where id=?').bind(a.id), pedEv(DB, pd.id, `Tirou ${a.qtd} × ${a.descricao}`));
+          if (a.com_op > 0 || a.enviada > 0 || (a.embalada || 0) > 0) avisos.push(`${a.descricao}: não foi tirada (já tem OP, embalagem ou envio)`);
+          else st.push(DB.prepare('delete from pedido_item where id=?').bind(a.id), pedEv(DB, pd.id, `Tirou ${a.qtd} × ${a.descricao}${a.conferida > 0 ? ' (estava conferida)' : ''}`));
         }
         if (st.length) await DB.batch(st);
         // parcelas → contas a receber no Financeiro (só refaz se nenhuma foi recebida)
