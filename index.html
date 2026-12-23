@@ -447,11 +447,12 @@ async function tAp27(){
   app.innerHTML=`<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:6px 0 12px;border-bottom:1px solid #E4DEF3;margin-bottom:12px">
     <h2 style="margin:0;font-size:22px">Apontamento</h2>${seg([['cm','CM'],['bf','BF']],'l')}${seg([['p','Por pessoa'],['e','Por etapa']],'v')}<div style="flex:1"></div>
     <input id="a27q" value="${esc(S.a27q)}" placeholder="🔍 OP, peça ou pessoa" style="min-height:44px;width:230px;font-size:15px;border:1.5px solid #D9D0F2;border-radius:12px;padding:0 12px">
-    <button class="btn sec" id="a27s" style="min-height:48px;font-size:15px">✕ Sair da prévia</button>${pode('ins')?`<button class="btn sec" id="a27i" style="min-height:48px;font-size:15px">📦 Insumos</button>`:''}<span id="kclk" style="font-size:20px;font-weight:700"></span></div><div id="a27"></div>`;
+    <button class="btn sec" id="a27s" style="min-height:48px;font-size:15px">✕ Sair da prévia</button>${pode('ops')?`<button class="btn sec" id="a27n" style="min-height:48px;font-size:15px">＋ Nova OP</button>`:''}${pode('ins')?`<button class="btn sec" id="a27i" style="min-height:48px;font-size:15px">📦 Insumos</button>`:''}<span id="kclk" style="font-size:20px;font-weight:700"></span></div><div id="a27"></div>`;
   app.querySelectorAll('[data-l]').forEach(b=>b.onclick=()=>{S.a27l=b.dataset.l; tAp27();});
   app.querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>{S.a27v=b.dataset.v; tAp27();});
   let tq; $('#a27q').oninput=e=>{ clearTimeout(tq); tq=setTimeout(()=>{ S.a27q=e.target.value; desenha(); },250); };
   if($('#a27i')) $('#a27i').onclick=saidaInsumos;
+  if($('#a27n')) $('#a27n').onclick=()=>novaOp27();
   $('#a27s').onclick=()=>{ clearInterval(S.kT); try{ history.replaceState(null,'',location.pathname+location.search); }catch(e){} document.body.classList.remove('tv','kiosk'); S.tab='fila'; menu(); render(); };
   const depois=()=>tAp27();
   const tempo=o=>{ const pad=o.tempo_unit_min*o.qtd, g=decorrido(o), pc=pad?Math.min(100,g/pad*100):0, ruim=pad&&g>pad;
@@ -562,6 +563,60 @@ async function tAp27(){
   desenha();
   const rel=()=>{ if($('#kclk')) $('#kclk').textContent=new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}); }; rel();
   clearInterval(S.kT); S.kT=setInterval(()=>{ if(S.tab!=='ap27'){ clearInterval(S.kT); return; } rel(); if(!$('#mbg')&&document.activeElement!==$('#a27q')) tAp27(); },30000);
+}
+// ---- Nova OP de banco (processo 2027), na prévia: por enquanto cria OP de TESTE (não baixa bloco nem entra no P.A.); no lançamento passa a criar a OP de verdade
+const BANCOS27=['Curió','Bem-te-vi','Juriti','Carcará','Tangará'], MADEIRAS27=['Sucupira Preta','Muirapiranga','Muiracatiara','Roxinho','Piquiá','Preciosa'];
+async function novaOp27(){
+  const st={b:null,m:null,it:null,pv:null,pis:[],pra:'',troca:null,n:1};
+  const hm=m=>{ m=Math.round(m||0); return m>=60?Math.floor(m/60)+'h'+String(m%60).padStart(2,'0'):m+' min'; };
+  const chip=(on,attr,txt,sub)=>`<button ${attr} style="min-height:48px;padding:6px 14px;border-radius:12px;font-size:16px;cursor:pointer;border:1.5px solid ${on?'#6D3FD9':'#E4DEF3'};background:${on?'#6D3FD9':'#fff'};color:${on?'#fff':'#2B2540'};font-weight:${on?700:500};text-align:left">${txt}${sub?`<div style="font-size:12px;opacity:.8">${sub}</div>`:''}</button>`;
+  const sec=(n,t,h)=>`<div style="margin-top:14px"><div style="font-weight:800;font-size:15px;margin-bottom:6px">${n} · ${t}</div>${h}</div>`;
+  async function carrega(){
+    st.it=null; st.pv=null; st.pis=[]; st.troca=null; st.pra='';
+    if(!st.b||!st.m) return desenha();
+    const l=await api('/api/itens?tipo=Produto&q='+encodeURIComponent('Banco '+st.b+' CM '+st.m)).catch(()=>[]);
+    st.it=l.find(i=>i.nome==='Banco '+st.b+' CM '+st.m)||null;
+    if(st.it){ [st.pv,st.pis]=await Promise.all([api('/api/banco27/previa?item_id='+st.it.id),api('/api/pedido-itens?item_id='+st.it.id).catch(()=>[])]); st.pis=st.pis.filter(x=>x.falta>0); }
+    desenha();
+  }
+  function desenha(){
+    const pv=st.pv;
+    let h=`<div class="row" style="justify-content:space-between"><h2 style="margin:0">Nova OP de banco</h2><button class="btn sec" id="mx" style="min-height:44px">Voltar</button></div>
+      <div class="mut" style="margin-top:4px">1 OP = 1 banco · <b style="color:#8A5A12">Prévia: cria OP de TESTE</b>, que não baixa bloco nem entra no P.A.</div>`;
+    h+=sec(1,'Qual banco',`<div class="row" style="gap:8px;flex-wrap:wrap">${BANCOS27.map(b=>chip(st.b===b,`data-b="${b}"`,b)).join('')}</div><div class="row" style="gap:8px;flex-wrap:wrap;margin-top:8px">${MADEIRAS27.map(m=>chip(st.m===m,`data-m="${m}"`,m)).join('')}</div>`);
+    if(st.b&&st.m&&!st.it) h+=`<div class="card vazio" style="margin-top:12px">Não tem "Banco ${esc(st.b)} CM ${esc(st.m)}" no cadastro.</div>`;
+    if(pv){
+      if(!pv.processo27) h+=`<div class="card" style="margin-top:12px;background:#FDF1E1;color:#8A5A12;font-weight:700">O ${esc(st.b)} ainda não tem tempo do SENAI: a OP sai do jeito de hoje, sem sub-OPs.</div>`;
+      h+=sec(2,'Pra quem',`<div class="row" style="gap:8px;flex-wrap:wrap">${st.pis.map(x=>chip(st.pra===String(x.id),`data-pra="${x.id}"`,`Pedido ${esc(x.numero)} · ${esc(x.cliente||'')}`,`falta ${x.falta}`)).join('')}${chip(st.pra==='',`data-pra=""`,'Estoque',`P.A. Manaus tem ${fmt(pv.pa,0)}`)}</div>`);
+      const falta=pv.comps.filter(c=>c.saldo+1e-9<c.qtd*st.n);
+      h+=sec(3,'Madeira do Pátio',pv.comps.map(c=>{ const ok=c.saldo+1e-9>=c.qtd*st.n, tr=st.troca&&st.troca.de===c.insumo_id;
+        return `<div style="display:flex;align-items:center;gap:10px;border:1.5px solid ${ok||tr?'#E4DEF3':'#E8C9C9'};border-radius:12px;padding:8px 12px;margin-bottom:6px;min-height:48px"><div style="flex:1"><b>${esc(c.nome)}</b> · ${fmt(c.qtd*st.n,3)}</div><span style="font-weight:700;color:${ok?'#1F7A45':'#A62626'}">${ok?'✓':'✗'} tem ${fmt(c.saldo,3)}</span></div>
+        ${!ok?`<div style="margin:0 0 8px 12px"><div class="mut" style="margin-bottom:4px">Trocar o ${esc(c.nome.replace(/ (Sucupira Preta|Muirapiranga|Muiracatiara|Roxinho|Piquiá|Preciosa)$/,''))} por:</div><div class="row" style="gap:6px;flex-wrap:wrap">${pv.alternativas.filter(a=>a.id!==c.insumo_id&&a.saldo+1e-9>=st.n).map(a=>chip(tr&&st.troca.para===a.id,`data-tr="${c.insumo_id}:${a.id}"`,'1 '+esc(a.nome),'tem '+fmt(a.saldo,3))).join('')||'<span class="mut">Nenhum bloco dessa madeira no Pátio.</span>'}</div>${tr?`<div class="mut" style="margin-top:4px">A troca fica gravada na OP com o motivo "faltou ${esc(c.nome)}". A ficha do banco não muda.</div>`:''}</div>`:''}`; }).join('')||'<div class="mut">Esse banco não tem bloco na ficha.</div>');
+      if(pv.processo27){
+        const T=(l,e)=>pv.tempos.filter(t=>(l===null||t.letra===l)&&t.etapa===e).reduce((s,t)=>s+t.minutos,0), ma=(pv.roteiro.find(r=>r.operacao_tipo_id===1)||{}).tempo_min||60;
+        const nomes=pv.letras.map(l=>COMP27[l].toLowerCase()).join(', ');
+        const L=[['Marcenaria A',ma],['Torno fase A · '+nomes,T(null,'Torno fase A')],['Estufa · por parte',null],['Torno fase B · '+nomes,T(null,'Torno fase B')],['Montagem',T('-','Montagem')],['Acabamento',T('-','Acabamento')],['Pintura',T('-','Pintura')],['Acabamento final',T('-','Acabamento final')]];
+        const tot=L.reduce((s,x)=>s+(x[1]||0),0);
+        h+=sec(4,'Etapas que a OP vai ter (SENAI)',`<table style="width:100%;font-size:15px">${L.map(([n,m])=>`<tr><td style="padding:5px 0">${esc(n)}</td><td style="text-align:right;white-space:nowrap">${m===null?'dias':hm(m)}</td></tr>`).join('')}<tr><td style="padding:6px 0;border-top:1px solid #E4DEF3"><b>Total sem a estufa</b></td><td style="text-align:right;border-top:1px solid #E4DEF3"><b>${hm(tot)}</b></td></tr></table><div class="mut" style="margin-top:4px">Sub-OPs: ${pv.letras.map(l=>'-'+l+' '+COMP27[l].toLowerCase()).join(' · ')}</div>`);
+      }
+      const trava=falta.some(c=>!(st.troca&&st.troca.de===c.insumo_id));
+      h+=`<div class="row" style="margin-top:16px;gap:12px;align-items:center"><span style="font-weight:700">Quantos bancos</span><button class="btn sec" id="nm" style="min-height:48px;width:48px">−</button><b style="font-size:20px;min-width:24px;text-align:center">${st.n}</b><button class="btn sec" id="np" style="min-height:48px;width:48px">+</button>
+        <button class="btn" id="nok" ${trava?'disabled':''} style="min-height:52px;font-size:17px;margin-left:auto">Criar ${st.n} OP${st.n>1?'s':''} de teste</button></div>
+        ${st.n>1?`<div class="mut" style="text-align:right">${st.n} bancos = ${st.n} OPs, uma pra cada banco</div>`:''}${trava?'<div style="color:#A62626;text-align:right;margin-top:4px">Falta bloco: escolha a troca acima.</div>':''}`;
+    }
+    modal(h);
+    $('#mx').onclick=()=>modal('');
+    document.querySelectorAll('#modal [data-b]').forEach(b=>b.onclick=tenta(async()=>{ st.b=b.dataset.b; await carrega(); }));
+    document.querySelectorAll('#modal [data-m]').forEach(b=>b.onclick=tenta(async()=>{ st.m=b.dataset.m; await carrega(); }));
+    document.querySelectorAll('#modal [data-pra]').forEach(b=>b.onclick=()=>{ st.pra=b.dataset.pra; desenha(); });
+    document.querySelectorAll('#modal [data-tr]').forEach(b=>b.onclick=()=>{ const [de,para]=b.dataset.tr.split(':').map(Number); st.troca={de,para}; desenha(); });
+    if($('#nm')) $('#nm').onclick=()=>{ st.n=Math.max(1,st.n-1); desenha(); };
+    if($('#np')) $('#np').onclick=()=>{ st.n=Math.min(10,st.n+1); desenha(); };
+    if($('#nok')) $('#nok').onclick=tenta(async()=>{ $('#nok').disabled=true; const feitas=[];
+      for(let k=0;k<st.n;k++){ const r=await api('/api/ops',{item_id:st.it.id,qtd:1,teste:true,processo27:true,pedido_item_id:+st.pra||null,troca:st.troca,obs:'Prévia da Nova OP (processo 2027)'}); feitas.push(r.codigo); }
+      modal(''); toast('✓ '+feitas.map(nomeOp).join(', ')+' criada'+(feitas.length>1?'s':'')+' (teste)'); if(S.tab==='ap27') tAp27(); });
+  }
+  desenha();
 }
 // Pausa pelos códigos de parada do SENAI (P01–P20). Almoço e fim do expediente não são parada.
 const PARADAS27=[['','Almoço / intervalo'],['','Fim do expediente'],['P06','Falta de material'],['P10','Falta de operador'],['P11','Manutenção corretiva'],['P01','Setup/troca de produção'],['P02','Ajuste de ferramenta'],['P04','Quebra de ferramenta'],['P08','Afiar ferramental'],['P15','Aguardando orientação técnica'],['P19','Retrabalho'],['P16','Falta de energia'],['P09','Falha na estufa'],['P13','Limpeza de máquina'],['P14','Inspeção de qualidade'],['P03','Troca de inserto'],['P05','Ajuste dimensional'],['P07','Falta de ferramenta'],['P12','Manutenção preventiva'],['P17','Falha pneumática'],['P18','Troca de dispositivo'],['P20','Outros']];
