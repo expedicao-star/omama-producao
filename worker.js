@@ -2902,7 +2902,7 @@ const app = {
         const B = await custoBase(DB, de);
         const { P, hora, madeiraUn } = B;
         const fam = n => (n || '').replace(/ (Muiracatiara|Muirapiranga|Piquiá|Roxinho|Sucupira Preta|Sucupira Vermelha|Preciosa|Tatajuba|Jatobá|Cumaru Rosa|Cumaru|Pau Rainha|Angelim Pedra)( - .*)?$/, '');
-        const [fin, abertas, opsAb, reais, gastos, rot, tpp, rts, apont] = await Promise.all([
+        const [fin, abertas, opsAb, reais, gastos, rot, tpp, rts, apont, hist] = await Promise.all([
           all(DB, `select o.id, o.codigo, o.qtd, o.item_id, i.nome item, i.preco, o.finalizado_em from op o join item i on i.id=o.item_id where o.status='finalizada' and o.tipo='OP' and o.finalizado_em >= ? and o.finalizado_em < ?`, d0, d1),
           all(DB, `select o.id, o.codigo, o.qtd, o.item_id, i.nome item from op o join item i on i.id=o.item_id where o.status='aberta' and o.tipo='OP'`),
           all(DB, `select oo.id, oo.op_id, oo.status, oo.tempo_unit_min tu, oo.minutos, coalesce(oo.sem_registro,0) sr, t.nome etapa, t.espera, coalesce(t.so_clique,0) sc, oo.ordem from op_operacao oo join operacao_tipo t on t.id=oo.operacao_tipo_id join op o on o.id=oo.op_id where (o.status='aberta' and o.tipo='OP') or o.id in (select id from op where status='finalizada' and tipo='OP' and finalizado_em >= ? and finalizado_em < ?) order by oo.op_id, oo.ordem`, d0, d1),
@@ -2915,22 +2915,29 @@ const app = {
           all(DB, `select o.id, o.codigo, o.qtd, i.nome item, oo.minutos, coalesce(oo.sem_registro,0) sr, oo.tempo_unit_min tu, oo.id ooid from op o join item i on i.id=o.item_id join op_operacao oo on oo.op_id=o.id
             where o.tipo='RT' and o.status='finalizada' and o.finalizado_em >= ? and o.finalizado_em < ?`, d0, d1),
           apontQualidade(DB, de, ate),
+          // 23/12/2026 (pedido do Mark): etapa sem medição entra no custo com a mediana do tempo real medido (últimos 180 dias), não com o padrão
+          all(DB, `select i.nome item, t.nome etapa, (oo.minutos + coalesce((select sum(p.minutos) from op_tempo_pessoa p where p.op_operacao_id=oo.id), 0)) / o.qtd un, oo.tempo_unit_min tu
+            from op_operacao oo join op o on o.id=oo.op_id join item i on i.id=o.item_id join operacao_tipo t on t.id=oo.operacao_tipo_id
+            where oo.status='finalizado' and t.espera=0 and coalesce(t.so_clique,0)=0 and coalesce(oo.sem_registro,0)=0 and oo.minutos >= 1 and o.tipo='OP' and o.qtd > 0 and oo.fim >= datetime('now','-180 days')`).catch(() => []),
         ]);
         const ROT = Object.fromEntries(rot.map(x => [x.item_id, x.m])), TPP = Object.fromEntries(tpp.map(x => [x.op_operacao_id, x.m || 0]));
         const OO = {}; opsAb.forEach(x => (OO[x.op_id] = OO[x.op_id] || []).push(x));
         const trab = x => !x.espera && !x.sc;
         const medido = x => x.sr === 0 && (x.minutos || 0) + (TPP[x.id] || 0) >= 1;
         // minutos de uma etapa pra 1 peça: o medido (com o tempo de quem fez antes) ou, sem medição, o padrão da etapa
-        const minEtapa = (x, qtd) => medido(x) ? ((x.minutos || 0) + (TPP[x.id] || 0)) / (qtd || 1) : (x.tu || 0);
+        // sem medição: a mediana do real medido da mesma peça (família) e etapa, com 3+ medições e sem os absurdos (fora de 0,3× a 3× o padrão); se não tiver, o padrão
+        const MH = {}; hist.forEach(h => { if (h.tu > 0 && (h.un < 0.3 * h.tu || h.un > 3 * h.tu)) return; (MH[fam(h.item) + '|' + h.etapa] = MH[fam(h.item) + '|' + h.etapa] || []).push(h.un); });
+        const medH = {}; Object.entries(MH).forEach(([k, v]) => { if (v.length < 3) return; v.sort((a, b) => a - b); const h = v.length >> 1; medH[k] = v.length % 2 ? v[h] : (v[h - 1] + v[h]) / 2; });
+        const minEtapa = (x, qtd, item) => medido(x) ? ((x.minutos || 0) + (TPP[x.id] || 0)) / (qtd || 1) : (medH[fam(item) + '|' + x.etapa] ?? (x.tu || 0));
         const prodM = {}; let etTot = 0, etMed = 0;
-        fin.forEach(o => { const et = (OO[o.id] || []).filter(trab), min = et.reduce((s, x) => s + minEtapa(x, o.qtd), 0), minPad = ROT[o.item_id] ?? et.reduce((s, x) => s + (x.tu || 0), 0);
+        fin.forEach(o => { const et = (OO[o.id] || []).filter(trab), min = et.reduce((s, x) => s + minEtapa(x, o.qtd, o.item), 0), minPad = ROT[o.item_id] ?? et.reduce((s, x) => s + (x.tu || 0), 0);
           const nm = et.filter(medido).length; etTot += et.length; etMed += nm;
           const mad = madeiraUn(o.item_id), cu = mad + min / 60 * hora, k = o.item;
           const r = prodM[k] = prodM[k] || { item: k, qtd: 0, madeira_un: mad, min_padrao_un: minPad, custo_padrao_un: mad + minPad / 60 * hora, preco: o.preco || 0, total: 0, min_tot: 0, et: 0, et_med: 0 };
           r.qtd += o.qtd; r.total += cu * o.qtd; r.min_tot += min * o.qtd; r.et += et.length; r.et_med += nm; });
         const etapaAtual = id => { const x = (OO[id] || []).find(y => y.status !== 'finalizado'); return x ? x.etapa : 'Sem etapa'; };
         const encM = {}; let encTot = 0, encPecas = 0, encMad = 0, encMO = 0;
-        abertas.forEach(o => { const feitos = (OO[o.id] || []).filter(x => trab(x) && x.status === 'finalizado').reduce((s, x) => s + minEtapa(x, o.qtd), 0), mad = madeiraUn(o.item_id) * o.qtd, mo = feitos / 60 * hora * o.qtd;
+        abertas.forEach(o => { const feitos = (OO[o.id] || []).filter(x => trab(x) && x.status === 'finalizado').reduce((s, x) => s + minEtapa(x, o.qtd, o.item), 0), mad = madeiraUn(o.item_id) * o.qtd, mo = feitos / 60 * hora * o.qtd;
           const e = etapaAtual(o.id), r = encM[e] = encM[e] || { etapa: e, pecas: 0, madeira: 0, mao_obra: 0 }; r.pecas += o.qtd; r.madeira += mad; r.mao_obra += mo;
           encTot += mad + mo; encPecas += o.qtd; encMad += mad; encMO += mo; });
         // retrabalho finalizado no período: tempo medido (ou o padrão do RT) × custo da hora
