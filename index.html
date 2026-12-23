@@ -313,11 +313,44 @@ const acao = tenta(async (o, tipo, depois) => {
     cq={classe:'ABCD'[c-1]};
     if(S.scanPend&&S.scanPend.codigo===o.codigo) cq.scan_id=S.scanPend.scan_id;
   }
+  // 23/12/2026: no apontamento novo, todo Finalizar pergunta se teve refugo (código SENAI)
+  let rf=false;
+  if (tipo==='finalizar' && S.tab==='ap27' && !cq.classe && ![3,4,5].includes(o.operacao_tipo_id)) {
+    rf=await refugo27(o); if(rf===null) return;
+    if(rf&&!rf.componente){ await api('/api/defeitos',{op_codigo:o.codigo,item_id:o.item_id,qtd:1,motivo:rf.motivo,obs:rf.obs,setor_id:o.setor_id,funcionario_id:funcionario_id||o.funcionario_id||null}); toast('Refugo registrado · '+rf.motivo.split(' · ')[0]+' · peça foi pro Defeito'); depois(); return; }
+  }
   await api(`/api/operacoes/${o.id}/${tipo}`, {funcionario_id, ...pausa, ...cq, ...reab});
+  if(rf&&rf.componente){ await api('/api/defeitos',{op_codigo:o.codigo,item_id:o.item_id,qtd:1,motivo:rf.motivo,obs:rf.obs,componente:rf.componente,setor_id:o.setor_id,funcionario_id:funcionario_id||o.funcionario_id||null}); toast('✓ Finalizada · refugo de '+rf.componente.toLowerCase()+' registrado'); depois(); return; }
   if(cq.classe&&S.scanPend&&S.scanPend.codigo===o.codigo){ const sp=S.scanPend; S.scanPend=null; try{ const q=await api('/api/qualidade/op/'+o.codigo); const pc=(q.pecas||[])[0]; if(pc){ const ok=await salvaFotosScan(pc.id,o.codigo,1,sp.fotos); toast(`✓ Finalizada · classe ${cq.classe} · ${ok} fotos salvas`); depois(); return; } }catch(_){} }
   toast(cq.classe?'✓ Finalizada · classe '+cq.classe:{iniciar:'▶ Iniciada',pausar:'⏸ Pausada',finalizar:'✓ Finalizada',reabrir:'Reaberta'}[tipo]);
   depois();
 });
+// Refugo pelos códigos do SENAI (R01–R20), perguntado no Finalizar do apontamento novo (23/12/2026)
+const REFUGOS27=[['R08','Rachadura na madeira'],['R09','Trinca no torneamento'],['R05','Empenamento'],['R19','Defeito de secagem'],['R01','Diâmetro fora'],['R02','Comprimento fora'],['R03','Rugosidade ruim'],['R04','Rebarba excessiva'],['R06','Furo fora de posição'],['R07','Concentricidade/batimento'],['R10','Defeito de lixamento'],['R11','Defeito de encaixe'],['R12','Falha de colagem'],['R13','Instabilidade do banco'],['R14','Manchas no acabamento'],['R15','Material errado'],['R16','Defeito de pintura'],['R17','Falha de acabamento'],['R18','Dano na movimentação'],['R20','Outros']];
+function refugo27(o){
+  const comps=/^Banco /i.test(o.item_nome||'')?(/Bem-te-vi/i.test(o.item_nome)?['Assento','Pernas']:/Juriti/i.test(o.item_nome)?['Assento','Base']:['Assento','Esfera','Pernas']):[];
+  return new Promise(res=>{
+    modal(`<div class="row" style="justify-content:space-between"><h2 style="margin:0">Teve refugo?</h2><button class="btn sec" id="mx" style="min-height:44px">Voltar</button></div>
+      <div class="mut" style="margin:6px 0 12px">${esc(o.operacao||'')} · ${esc(o.item_nome||'')} · ${nomeOp(o.codigo)}</div>
+      <div class="row" style="gap:10px"><button class="btn ok" id="rn" style="min-height:56px;font-size:18px;flex:1">Não, peça boa · Finalizar</button><button class="btn sec" id="rs" style="min-height:56px;font-size:17px;flex:1">Sim, teve refugo</button></div>
+      <div id="rbox" style="display:none;margin-top:12px">
+        <div style="font-weight:700;margin-bottom:6px">O que perdeu?</div>
+        <div class="row" style="gap:8px;flex-wrap:wrap">${comps.map(c=>`<button class="btn sec" data-c="${c}" style="min-height:48px">Só ${c.toLowerCase()}</button>`).join('')}${!comps.length?`<button class="btn sec" data-c="?" style="min-height:48px">Só uma parte</button>`:''}<button class="btn sec" data-c="" style="min-height:48px">A peça toda</button></div>
+        <div style="font-weight:700;margin:12px 0 6px">Qual o defeito?</div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px;max-height:36vh;overflow:auto">${REFUGOS27.map(([c,n],i)=>`<button data-r="${i}" style="min-height:48px;text-align:left;border:1.5px solid #E4DEF3;border-radius:12px;background:#fff;padding:8px 12px;font-size:15px;cursor:pointer"><b>${c}</b> ${esc(n)}</button>`).join('')}</div>
+        <input id="robs" style="width:100%;margin-top:10px;min-height:44px" placeholder="Observação (obrigatório em R20 Outros)">
+        <div class="mut" id="ravs" style="margin-top:8px"></div>
+        <div class="row" style="margin-top:10px"><button class="btn mid" id="rok" disabled style="min-height:52px;font-size:17px">Registrar refugo</button></div></div>`);
+    let comp=null, cod=null; const at=()=>{ $('#rok').disabled=comp===null||!cod; $('#ravs').textContent=comp===''?'A peça toda vai pro Defeito e a OP fecha.':comp?'A OP segue; o componente perdido fica registrado.':''; };
+    const marca=(sel,b)=>document.querySelectorAll('#modal '+sel).forEach(x=>{ x.style.background=x===b?'#6D3FD9':''; x.style.color=x===b?'#fff':''; });
+    $('#mx').onclick=()=>{ modal(''); res(null); };
+    $('#rn').onclick=()=>{ modal(''); res(false); };
+    $('#rs').onclick=()=>{ $('#rbox').style.display='block'; $('#rs').style.background='#6D3FD9'; $('#rs').style.color='#fff'; };
+    document.querySelectorAll('#modal [data-c]').forEach(b=>b.onclick=()=>{ comp=b.dataset.c==='?'?(prompt('Qual parte perdeu?')||'').trim()||null:b.dataset.c; marca('[data-c]',b); at(); });
+    document.querySelectorAll('#modal [data-r]').forEach(b=>b.onclick=()=>{ cod=REFUGOS27[+b.dataset.r]; marca('[data-r]',b); at(); });
+    $('#rok').onclick=()=>{ const obs=$('#robs').value.trim(); if(cod[0]==='R20'&&!obs) return toast('Escreva o que aconteceu',1); modal(''); res({motivo:cod[0]+' · '+cod[1],componente:comp,obs:obs||null}); };
+  });
+}
 const MOTIVOS_PAUSA=['Almoço / intervalo','Fim do expediente','Falta de material','Manutenção da máquina','Acidente','Saúde / foi ao médico','Esperando outra etapa','Chamado pra outra tarefa','Outro'];
 function motivoPausa(o){
   return new Promise(res=>{
