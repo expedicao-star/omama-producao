@@ -1710,15 +1710,16 @@ const app = {
         if (body.op_codigo && !op) return json(req, { erro: 'OP não encontrada' }, 400);
         if (op && op.tipo === 'TESTE') { await evento(DB, op.id, `TESTE: defeito marcado (${body.motivo || ''}), sem ir pro Defeito e sem mexer no estoque`).run(); return json(req, { ok: true, teste: true }); }
         const comp = String(body.componente || '').trim();
+        const codRef = (String(body.motivo).trim().match(/^(R\d\d)\b/) || [])[1] || null; // 23/12/2026: código de refugo do SENAI (R01–R20)
         if (comp) { // 09/12: perdeu só um componente (ex.: um pé do banco): fica registrado como perda, a peça não vai pro Defeito e a OP segue
-          const r = await DB.prepare("insert into defeito(data, item_id, qtd, op_id, setor_id, motivo, funcionario_id, obs, origem, componente, situacao, resolvido_em) values(?,?,?,?,?,?,?,?,'producao',?,'componente',?)")
-            .bind(agora(), it.id, body.qtd, op ? op.id : null, body.setor_id || null, body.motivo, body.funcionario_id || null, body.obs || null, comp, agora()).run();
+          const r = await DB.prepare("insert into defeito(data, item_id, qtd, op_id, setor_id, motivo, funcionario_id, obs, origem, componente, situacao, resolvido_em, codigo) values(?,?,?,?,?,?,?,?,'producao',?,'componente',?,?)")
+            .bind(agora(), it.id, body.qtd, op ? op.id : null, body.setor_id || null, body.motivo, body.funcionario_id || null, body.obs || null, comp, agora(), codRef).run();
           if (op) await evento(DB, op.id, `Componente perdido: ${body.qtd} × ${comp} (${body.motivo})`).run();
           return json(req, { ok: true, id: r.meta.last_row_id, componente: true });
         }
         const daPA = body.origem === 'pa';
-        const r = await DB.prepare('insert into defeito(data, item_id, qtd, op_id, setor_id, motivo, funcionario_id, obs, origem) values(?,?,?,?,?,?,?,?,?)')
-          .bind(agora(), it.id, body.qtd, op ? op.id : null, body.setor_id || null, body.motivo, body.funcionario_id || null, body.obs || null, daPA ? 'pa' : 'producao').run();
+        const r = await DB.prepare('insert into defeito(data, item_id, qtd, op_id, setor_id, motivo, funcionario_id, obs, origem, codigo) values(?,?,?,?,?,?,?,?,?,?)')
+          .bind(agora(), it.id, body.qtd, op ? op.id : null, body.setor_id || null, body.motivo, body.funcionario_id || null, body.obs || null, daPA ? 'pa' : 'producao', codRef).run();
         const st = [DB.prepare('insert into estoque_mov(item_id, deposito_id, qtd, motivo, op_id) values(?,?,?,?,?)').bind(it.id, DEP_DEFEITO, body.qtd, 'Defeito: ' + body.motivo, op ? op.id : null)];
         if (daPA) st.push(DB.prepare('insert into estoque_mov(item_id, deposito_id, qtd, motivo) values(?,?,?,?)').bind(it.id, DEP_PA, -body.qtd, 'Saiu do P.A. por defeito: ' + body.motivo));
         if (op) st.push(evento(DB, op.id, `Defeito registrado: ${body.qtd} × ${it.nome} (${body.motivo})`));
