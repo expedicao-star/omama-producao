@@ -2501,6 +2501,25 @@ const app = {
         if (emb > pi.embalada && ctx) ctx.waitUntil(driveFotos(env.DB, pi.pedido_id).catch(() => null));
         return json(req, { ok: true });
       }
+      // 23/12/2026: desfazer um envio registrado sem querer (só admin, até 3 dias depois): volta a peça pra embalada e devolve o estoque
+      if ((m = p.match(/^\/api\/envios\/(\d+)\/desfazer$/)) && req.method === 'POST') {
+        if (!usuario || !usuario.admin) return json(req, { erro: 'Só administrador desfaz envio' }, 403);
+        const e = await one(DB, "select * from envio where id=? and criado_em >= datetime('now','-3 days')", Number(m[1]));
+        if (!e) return json(req, { erro: 'Envio não encontrado ou com mais de 3 dias' }, 404);
+        if (e.nf || e.nfe_sensio_id) return json(req, { erro: 'Envio com nota fiscal não pode ser desfeito aqui' }, 400);
+        const pd = await one(DB, 'select * from pedido where id=?', e.pedido_id);
+        const ls = await all(DB, 'select ei.*, pi.item_id, pi.descricao from envio_item ei join pedido_item pi on pi.id=ei.pedido_item_id where ei.envio_id=?', e.id);
+        const st = [];
+        for (const l of ls) {
+          st.push(DB.prepare('update pedido_item set enviada=max(0, enviada-?) where id=?').bind(l.qtd, l.pedido_item_id));
+          if (l.item_id) st.push(DB.prepare('insert into estoque_mov(item_id, deposito_id, qtd, motivo) values(?,?,?,?)').bind(l.item_id, DEP_PA, l.qtd, `Envio do pedido ${pd.numero} desfeito (registrado sem querer)`));
+        }
+        st.push(DB.prepare('delete from envio_item where envio_id=?').bind(e.id), DB.prepare('delete from envio where id=?').bind(e.id),
+          DB.prepare("update pedido set status='Em produção' where id=? and status='Transportadora'").bind(e.pedido_id),
+          pedEv(DB, e.pedido_id, `Envio desfeito (registrado sem querer): ${ls.map(l => l.qtd + ' × ' + l.descricao).join(', ')}`));
+        await DB.batch(st);
+        return json(req, { ok: true, itens: ls.length });
+      }
       if ((m = p.match(/^\/api\/pedidos\/([^/]+)\/envio$/)) && req.method === 'POST') {
         const pd = await one(DB, 'select * from pedido where numero=?', decodeURIComponent(m[1]));
         if (!pd) return json(req, { erro: 'Pedido não encontrado' }, 404);
