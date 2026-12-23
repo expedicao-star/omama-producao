@@ -1272,17 +1272,20 @@ async function pedidoForm(numero,pre){
   const desIt=()=>{ $('#fit').innerHTML=F.itens.map((x,i)=>`<tr><td>${esc(x.descricao)}<br><span class="mut" style="font-size:12px">${esc(x.codigo||'')}${x.com_op?' · '+x.com_op+' com OP':''}${x.disp!=null?' · disponível Manaus '+x.disp:''}</span></td>
       <td class="n"><input type="number" min="1" data-q="${i}" value="${x.qtd}" style="width:70px;text-align:right"></td><td class="n"><input type="number" step="0.01" min="0" data-p="${i}" value="${x.preco??''}" style="width:110px;text-align:right"></td>
       <td class="n"><input type="number" step="0.1" min="0" max="100" data-d="${i}" value="${x.desconto||''}" style="width:70px;text-align:right"></td><td class="n">${brl2((+x.qtd||0)*(+x.preco||0)*(1-(+x.desconto||0)/100))}</td>
-      <td>${x.com_op||x.conferida||x.enviada?'':`<button class="btn sec sm" data-x="${i}">✕</button>`}</td></tr>`).join('')||'<tr><td colspan="6" class="vazio">Nenhuma peça ainda. Busque abaixo.</td></tr>';
+      <td style="white-space:nowrap">${x.com_op||x.enviada||x.embalada?`<span class="mut" style="font-size:12px">${x.enviada?'enviada':x.embalada?'embalada':'com OP'}</span>`:`<button class="btn sec sm" data-tr="${i}" title="Trocar por outra peça">⇄ Trocar</button> <button class="btn sec sm" data-x="${i}" title="Tirar do pedido">✕</button>`}</td></tr>`).join('')||'<tr><td colspan="6" class="vazio">Nenhuma peça ainda. Busque abaixo.</td></tr>';
     const up=(sel,k)=>$('#fit').querySelectorAll(sel).forEach(e=>e.onchange=()=>{F.itens[+e.dataset[k]][{q:'qtd',p:'preco',d:'desconto'}[k]]=+e.value; desIt();});
     up('[data-q]','q'); up('[data-p]','p'); up('[data-d]','d');
-    $('#fit').querySelectorAll('[data-x]').forEach(b=>b.onclick=()=>{F.itens.splice(+b.dataset.x,1); desIt();}); desTot(); };
-  let estq=null, t;
+    $('#fit').querySelectorAll('[data-x]').forEach(b=>b.onclick=()=>{F.itens.splice(+b.dataset.x,1); trocaI=null; desIt();});
+    // 23/12/2026: trocar a peça (ex.: outra madeira) mantendo quantidade, preço e desconto
+    $('#fit').querySelectorAll('[data-tr]').forEach(b=>b.onclick=()=>{ trocaI=+b.dataset.tr; $('#fbus').placeholder='Trocar '+F.itens[trocaI].descricao+' por qual peça?'; $('#fbus').value=''; $('#fbus').focus(); $('#fbus').scrollIntoView({block:'center'}); toast('Busque a peça nova abaixo'); }); desTot(); };
+  let estq=null, t, trocaI=null;
   const busca=async()=>{ const q=$('#fbus').value.trim(); if(!q){ $('#fres').innerHTML=''; return; }
     if(!estq) estq=await api('/api/comercial/estoque').catch(()=>[]);
     const l=await api('/api/itens?tipo=Produto&q='+encodeURIComponent(q));
     $('#fres').innerHTML=l.filter(i=>i.ativo).slice(0,40).map(i=>{ const e=estq.find(x=>x.id===i.id); return `<div class="chip" data-add="${i.id}">${esc(i.nome)}<small>${i.codigo}${i.preco?' · '+brl2(i.preco):''} · ${e?`disp. ${e.disponivel}${e.sp>0?' · SP '+e.sp:''}`:'sem estoque'}</small></div>`; }).join('')||'<span class="mut">Nada</span>';
     $('#fres').querySelectorAll('[data-add]').forEach(c=>c.onclick=()=>{ const i=l.find(x=>x.id===+c.dataset.add), e=estq.find(x=>x.id===i.id);
-      F.itens.push({item_id:i.id, descricao:i.nome, codigo:i.codigo, qtd:1, preco:i.preco||0, desconto:0, disp:e?e.disponivel:0}); $('#fbus').value=''; $('#fres').innerHTML=''; desIt(); }); };
+      if(trocaI!=null&&F.itens[trocaI]){ const o=F.itens[trocaI]; F.itens[trocaI]={item_id:i.id, descricao:i.nome, codigo:i.codigo, qtd:o.qtd, preco:o.preco, desconto:o.desconto, disp:e?e.disponivel:0}; toast('✓ '+o.descricao+' → '+i.nome+'. Clique em Salvar.'); trocaI=null; $('#fbus').placeholder='Buscar peça pra adicionar (nome ou código)'; }
+      else F.itens.push({item_id:i.id, descricao:i.nome, codigo:i.codigo, qtd:1, preco:i.preco||0, desconto:0, disp:e?e.disponivel:0}); $('#fbus').value=''; $('#fres').innerHTML=''; desIt(); }); };
   $('#fbus').oninput=()=>{clearTimeout(t);t=setTimeout(busca,300)};
   app.querySelectorAll('input[id^="f_"],select[id^="f_"]').forEach(e=>e.addEventListener('input',desTot));
   $('#fger').onclick=()=>{ pega(); const nP=Math.max(1,Math.min(24,+$('#fnp').value||1)), v1=$('#fv1').value||fb.hoje, tot=total(), base=Math.floor(tot/nP*100)/100;
